@@ -6,3 +6,4 @@
 - [GitHub publishing](github-publishing.md) — public repo benkrasnow/Electron_Microscope_LEO_438VP_Controller; captures + decompiled LEO-32 text stay local
 - [Old-system tests](old-system-tests.md) — notes/OLD_SYSTEM_TESTS.md: hpapp32 title, VP Status, start-order checks
 - [Future features](future-features.md) — notes/FUTURE_FEATURES.md; 1 = web UI optimize-resolution (C3 autofocus / C1-C3), 2 = auto stigmator (autofocus then stig X/Y)
+- [Unknowns test plan](unknowns-test-plan.md) — notes/UNKNOWNS_TEST_PLAN.md: ranked unknown link messages, tests A–E (EHT faults first)
