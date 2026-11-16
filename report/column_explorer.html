@@ -1,0 +1,773 @@
+<meta charset="utf-8">
+<title>LEO 438VP Column Explorer</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: tall column schematic on the left (canvas), operator panel on the right; stacks to one column on phones */
+:root {
+  --bg: #edf0f3;
+  --panel: #ffffff;
+  --ink: #17202a;
+  --muted: #5a6775;
+  --rule: #d2d9e0;
+  --steel: #7d8b9a;
+  --steel-fill: #e2e7ec;
+  --beam: #1764c8;
+  --beam-y: #9b36c4;
+  --clip: #cc7a24;
+  --decoded: #1d8456;
+  --estimated: #b98100;
+  --typical: #8090a0;
+  --accent: #1764c8;
+  --display: "Archivo", "Helvetica Neue", Arial, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0e1318; --panel: #151c24; --ink: #e2e8ee; --muted: #93a0ae; --rule: #28323d;
+    --steel: #6b7a8a; --steel-fill: #1f2833; --beam: #5db6ff; --beam-y: #d18bff; --clip: #f0a04e;
+    --decoded: #4cc48b; --estimated: #e3b23b; --typical: #8e9aa7; --accent: #5db6ff;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0e1318; --panel: #151c24; --ink: #e2e8ee; --muted: #93a0ae; --rule: #28323d;
+  --steel: #6b7a8a; --steel-fill: #1f2833; --beam: #5db6ff; --beam-y: #d18bff; --clip: #f0a04e;
+  --decoded: #4cc48b; --estimated: #e3b23b; --typical: #8e9aa7; --accent: #5db6ff;
+  color-scheme: dark;
+}
+body {
+  background: var(--bg); color: var(--ink); font-family: var(--display); font-size: 14px; line-height: 1.45;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 20px 32px;
+}
+.wrap { max-width: 1180px; margin: 0 auto; display: grid; gap: 18px; }
+header { display: grid; gap: 6px; }
+h1 { font-size: 26px; font-weight: 700; letter-spacing: -0.01em; margin: 0; text-wrap: balance; }
+.lede { color: var(--muted); margin: 0; max-width: 72ch; }
+.grid { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 18px; align-items: start; }
+@media (max-width: 860px) { .grid { grid-template-columns: minmax(0, 1fr); } }
+.card { background: var(--panel); border: 1px solid var(--rule); border-radius: 10px; padding: 14px; min-width: 0; }
+.diagram { position: sticky; top: calc(10px + env(safe-area-inset-top, 0px)); display: grid; gap: 10px; }
+@media (max-width: 860px) { .diagram { position: static; } }
+#colWrap { width: 100%; height: min(860px, calc(100vh - 120px)); min-height: 620px; }
+@media (max-width: 860px) { #colWrap { height: 720px; } }
+canvas { display: block; }
+#col { width: 100%; height: 100%; cursor: pointer; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; color: var(--muted); font-size: 12px; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.sw { width: 22px; height: 0; border-top: 2px solid; display: inline-block; }
+.sw.dec { border-color: var(--decoded); }
+.sw.est { border-color: var(--estimated); border-top-style: dashed; }
+.sw.typ { border-color: var(--typical); border-top-style: dotted; }
+.sw.beam { border-color: var(--beam); }
+.sw.beamy { border-color: var(--beam-y); border-top-style: dashed; }
+.sw.clip { border-color: var(--clip); }
+.side { display: grid; gap: 14px; min-width: 0; }
+h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin: 0 0 10px; font-weight: 600; }
+.ctl { display: grid; grid-template-columns: 118px minmax(0, 1fr) 84px; gap: 6px 10px; align-items: center; }
+.ctl label { font-weight: 500; }
+.ctl output { font-family: var(--mono); font-size: 12.5px; text-align: right; font-variant-numeric: tabular-nums; }
+.ctl .wide { grid-column: 2 / 4; }
+.ctl .hint { grid-column: 1 / 4; color: var(--muted); font-size: 12px; margin-top: -2px; }
+.sep { grid-column: 1 / 4; border-top: 1px solid var(--rule); margin: 6px 0 2px; }
+input[type=range] { width: 100%; accent-color: var(--accent); }
+select, button { font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--rule); border-radius: 6px; padding: 5px 8px; }
+button { cursor: pointer; font-weight: 500; }
+button:hover, select:hover { border-color: var(--accent); }
+button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.seg { display: inline-flex; border: 1px solid var(--rule); border-radius: 6px; overflow: hidden; }
+.seg button { border: 0; border-radius: 0; background: transparent; padding: 4px 10px; }
+.seg button + button { border-left: 1px solid var(--rule); }
+.seg button[aria-pressed=true] { background: var(--accent); color: var(--panel); }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.chk { display: inline-flex; gap: 6px; align-items: center; color: var(--muted); font-size: 13px; }
+.out { display: grid; grid-template-columns: minmax(0, 1fr) 164px; gap: 14px; align-items: start; }
+@media (max-width: 480px) { .out { grid-template-columns: minmax(0, 1fr); } }
+dl { margin: 0; display: grid; grid-template-columns: auto auto; gap: 3px 12px; font-size: 13px; }
+dt { color: var(--muted); }
+dd { margin: 0; font-family: var(--mono); font-size: 12.5px; text-align: right; font-variant-numeric: tabular-nums; }
+dd.big { font-size: 15px; font-weight: 500; color: var(--ink); }
+.spotBox { display: grid; gap: 4px; justify-items: center; color: var(--muted); font-size: 12px; text-align: center; }
+#spot { width: 160px; height: 160px; border: 1px solid var(--rule); border-radius: 8px; }
+.status { margin-top: 10px; font-size: 13px; color: var(--muted); }
+.status b { color: var(--clip); font-weight: 600; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+td { padding: 5px 4px; border-top: 1px solid var(--rule); vertical-align: top; }
+tr { cursor: pointer; }
+tr:hover td, tr.sel td { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+td.z { font-family: var(--mono); font-size: 12px; text-align: right; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.chip { display: inline-block; font-size: 10.5px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; padding: 1px 6px; border-radius: 4px; border: 1px solid; white-space: nowrap; }
+.chip.decoded { color: var(--decoded); border-color: var(--decoded); }
+.chip.estimated { color: var(--estimated); border-color: var(--estimated); }
+.chip.typical { color: var(--typical); border-color: var(--typical); }
+#note { font-size: 13.5px; }
+#note h3 { margin: 0 0 4px; font-size: 15px; }
+#note p { margin: 6px 0 0; max-width: 70ch; }
+.try { margin: 0; padding-left: 18px; display: grid; gap: 4px; color: var(--muted); font-size: 13px; }
+.try b { color: var(--ink); font-weight: 600; }
+.tblWrap { overflow-x: auto; }
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto; } }
+</style>
+
+<div class="wrap">
+  <header>
+    <h1>LEO 438VP Column Explorer</h1>
+    <p class="lede">A schematic of the 438VP electron column, driven by the lens model decoded from LEO-32. Move the lens currents and the aperture to see how the beam is formed, cut and focused. Beam widths run from millimetres in the condensers to nanometres at the specimen, so the radial scale is logarithmic. The vertical scale also changes between the gun, the column and the objective. Neither is to scale.</p>
+  </header>
+
+  <div class="grid">
+    <section class="card diagram" aria-label="Column diagram">
+      <div id="colWrap"><canvas id="col" role="img" aria-label="Schematic of the electron column with traced electron rays"></canvas></div>
+      <div class="legend">
+        <span><i class="sw dec"></i>Position decoded</span>
+        <span><i class="sw est"></i>Known part, position estimated</span>
+        <span><i class="sw typ"></i>Typical part, assumed</span>
+        <span><i class="sw beam"></i>Rays reaching the specimen (x)</span>
+        <span><i class="sw beamy"></i>y plane, if astigmatic</span>
+        <span><i class="sw clip"></i>Rays stopped by an aperture</span>
+      </div>
+    </section>
+
+    <div class="side">
+      <section class="card">
+        <h2>Controls</h2>
+        <div class="ctl">
+          <label for="preset">LEO-32 setting</label>
+          <select id="preset" class="wide"></select>
+          <div class="hint">Lens currents LEO-32's model computes for these settings (Normal / Depth mode, from our firmware model).</div>
+          <div class="sep"></div>
+
+          <label for="kv">Accelerating voltage</label>
+          <input id="kv" type="range" min="1" max="30" step="0.5">
+          <output id="kvO"></output>
+          <span></span>
+          <div class="row wide">
+            <span class="seg" id="gun" role="group" aria-label="Gun data">
+              <button type="button" data-v="lab6">LaB6 table</button><button type="button" data-v="w">Tungsten table</button>
+            </span>
+            <label class="chk"><input id="track" type="checkbox" checked> Lenses track kV</label>
+          </div>
+          <label for="tilt">Gun alignment</label>
+          <input id="tilt" type="range" min="-2" max="2" step="0.02">
+          <output id="tiltO"></output>
+          <div class="sep"></div>
+
+          <label for="c1">C1 condenser</label>
+          <input id="c1" type="range" min="0" max="2.8" step="0.001">
+          <output id="c1O"></output>
+          <label for="c2">C2 condenser</label>
+          <input id="c2" type="range" min="0" max="2.8" step="0.001">
+          <output id="c2O"></output>
+          <label>Final aperture</label>
+          <span class="seg wide" id="ap" role="group" aria-label="Final aperture">
+            <button type="button" data-v="30">30 µm</button><button type="button" data-v="50">50 µm</button><button type="button" data-v="750">750 µm</button>
+          </span>
+          <div class="sep"></div>
+
+          <label for="c3">Objective (C3)</label>
+          <input id="c3" type="range" min="0.15" max="2" step="0.001">
+          <output id="c3O"></output>
+          <label for="c3f">Focus, fine</label>
+          <input id="c3f" type="range" min="-0.006" max="0.006" step="0.00002">
+          <output id="c3fO"></output>
+          <span></span>
+          <div class="row wide"><button type="button" id="af">Focus on specimen</button></div>
+          <label for="stig">Stigmator</label>
+          <input id="stig" type="range" min="-1" max="1" step="0.01">
+          <output id="stigO"></output>
+          <label for="wd">Specimen WD</label>
+          <input id="wd" type="range" min="2" max="100" step="0.5">
+          <output id="wdO"></output>
+          <label for="scan">Scan deflection</label>
+          <input id="scan" type="range" min="-1" max="1" step="0.01">
+          <output id="scanO"></output>
+          <span></span>
+          <div class="row wide"><label class="chk"><input id="scanAnim" type="checkbox"> Sweep the scan</label></div>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>Beam at the specimen</h2>
+        <div class="out">
+          <dl id="ro"></dl>
+          <div class="spotBox"><canvas id="spot" width="160" height="160" aria-label="Probe cross-section"></canvas><span id="spotL"></span></div>
+        </div>
+        <div class="status" id="status"></div>
+      </section>
+
+      <section class="card" id="note" aria-live="polite"></section>
+
+      <section class="card">
+        <h2>Column parts</h2>
+        <div class="tblWrap"><table id="parts"></table></div>
+      </section>
+
+      <section class="card">
+        <h2>Things to try</h2>
+        <ol class="try">
+          <li><b>Raise C1.</b> Its crossover shrinks and moves up, the beam spreads wider at the final aperture, and less of it gets through. Probe current falls and the spot gets smaller.</li>
+          <li><b>Move C2.</b> It slides the second crossover towards or away from the final aperture. That sets the convergence angle at the specimen. The Depth preset puts C2 at its strongest setting for a small angle.</li>
+          <li><b>Switch to the 750 µm aperture.</b> Far more current gets through and the angle grows, so spherical aberration takes over the spot size.</li>
+          <li><b>Turn the fine focus.</b> The crossover image moves through the specimen and the spot grows on both sides.</li>
+          <li><b>Add stigmator.</b> The x and y planes focus at different heights and the spot turns elliptical. Refocusing swaps its long axis.</li>
+          <li><b>Untick "Lenses track kV" and change kV.</b> Lens strength goes as current ÷ √V, so everything defocuses. LEO-32 rescales all lens currents with kV for this reason.</li>
+        </ol>
+      </section>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+// ---------------------------------------------------------------- column model (decoded from LEO-32, see ELECTRON_OPTICS_MODEL.md)
+const N = { 1: 1000, 2: 1000, 3: 1030 };
+const LENS = { 1: [0.00144945, 9.19117e-6, 1.02404e-5], 2: [0.00107975, 5.24399e-6, 8.09958e-6], 3: [0.00213392, 1.76339e-5, 1.4051e-5] };
+const ZH1 = -0.365921, ZH1P = -0.367372, ZH2 = -0.206825, ZH2P = -0.207971;
+const Z_GUN = -0.534, Z_AP = -0.16, Z_CONJ = -0.164, Z_PIV = -0.005;
+const K3_MIN = 2.88378, K3_MAX = 10.6798;
+const CAL = { 1: 0.93565, 2: 0.9042, 3: 0.991194 }, REM = { 1: 0.0101, 2: 0.0101094, 3: 0.0107648 }, XT = 0.0422491;
+const WD_A = 1.21696, WD_B = 0.001876;
+const ALPHA_G = 1.6779e-3;                       // gun acceptance half-angle
+// estimated / typical positions (not decoded)
+const Z_FIL = -0.553, Z_WEH = -0.543, Z_AN = -0.522, Z_ALIGN = -0.497, Z_ALIGN2 = -0.482, Z_SPRAY = -0.44;
+const Z_STIG = -0.072, Z_SU = -0.052, Z_SL = -0.032, Z_OBJ_TOP = -0.062, Z_POLE = -0.0015;
+const GUN = {
+  lab6: [[500, 8.19e5, 7.845e-5, 0.25], [1000, 7.25e6, 7.488e-5, 0.42], [1500, 2.34e7, 6.849e-5, 0.57], [2000, 5.11e7, 6.253e-5, 0.70], [2500, 9.14e7, 5.735e-5, 0.82], [3000, 1.44e8, 5.29e-5, 0.92], [4000, 2.88e8, 4.569e-5, 1.09], [5000, 4.78e8, 4.014e-5, 1.23], [7500, 1.13e9, 3.062e-5, 1.51], [10000, 2.0e9, 2.458e-5, 1.71], [15000, 4.14e9, 1.734e-5, 1.98], [20000, 6.64e9, 1.317e-5, 2.14], [25000, 9.32e9, 1.047e-5, 2.25], [30000, 1.21e10, 8.6e-6, 2.32], [40000, 1.76e10, 6.18e-6, 2.39]],
+  w: [[500, 1.62e6, 1.298e-4, 0.38], [1000, 6.15e6, 1.356e-4, 0.53], [1500, 1.32e7, 1.297e-4, 0.64], [2000, 2.27e7, 1.218e-4, 0.74], [2500, 3.43e7, 1.14e-4, 0.82], [3000, 4.81e7, 1.067e-4, 0.89], [4000, 8.14e7, 9.42e-5, 1.02], [5000, 1.22e8, 8.39e-5, 1.11], [7500, 2.53e8, 6.54e-5, 1.30], [10000, 4.22e8, 5.31e-5, 1.44], [15000, 8.59e8, 3.79e-5, 1.64], [20000, 1.42e9, 2.89e-5, 1.77], [25000, 2.08e9, 2.3e-5, 1.87], [30000, 2.84e9, 1.89e-5, 1.94], [40000, 4.62e9, 1.35e-5, 2.04]]
+};
+const PRESETS = [
+  ["20 kV, WD 10 mm, 200 pA", 20, 10, 30, [1.2809, 0.4503, 1.0037]],
+  ["20 kV, WD 10 mm, 50 pA", 20, 10, 30, [1.6627, 0.4873, 1.0024]],
+  ["20 kV, WD 10 mm, 2 nA", 20, 10, 30, [0.8791, 0.4207, 1.0055]],
+  ["5 kV, WD 10 mm, 200 pA", 5, 10, 30, [0.8447, 0.1849, 0.4938]],
+  ["20 kV, WD 20 mm, 200 pA, Depth", 20, 20, 30, [0.3192, 1.6563, 0.7918]],
+  ["30 kV, WD 5 mm, 100 pA", 30, 5, 30, [1.2859, 0.6552, 1.4808]],
+  ["10 kV, WD 40 mm, 500 pA, 50 µm", 10, 40, 50, [0.8286, 0.3323, 0.4314]]
+];
+
+const srvOf = kv => { const v = Math.max(kv * 1000, 100); return Math.sqrt(v * (1 + v / 1021955.1)); };
+function gunAt(kv, tab) {
+  const g = GUN[tab], v = kv * 1000;
+  if (v <= g[0][0]) return g[0];
+  for (let i = 1; i < g.length; i++) if (v <= g[i][0]) {
+    const a = g[i - 1], b = g[i], t = (v - a[0]) / (b[0] - a[0]);
+    return a.map((x, j) => x + t * (b[j] - x));
+  }
+  return g[g.length - 1];
+}
+const fOf = (L, k) => { if (k < 1e-9) return Infinity; const [a, b, c] = LENS[L], k2 = k * k; return a + b / (2 * c * k2) + c * k2 / 2; };
+const kMaxOf = L => { const [, b, c] = LENS[L]; return Math.sqrt(Math.sqrt(b) / c); };   // strongest useful excitation
+const c3Planes = k2 => [2.12386e-5 * k2 - 0.00805914, -1.19731e-5 * k2 - 0.00792216];
+function image(zh, zhp, f, zobj) {
+  if (!isFinite(f)) return null;
+  const u = zh - zobj; if (Math.abs(u - f) < 1e-12) return { z: Infinity, m: Infinity };
+  const v = u * f / (u - f); return { z: zhp + v, m: v / u };
+}
+function overlapFrac(R, rho, d) {
+  if (rho < 1e-15) return d <= R ? 1 : 0;
+  if (d >= R + rho) return 0;
+  if (d <= Math.abs(R - rho)) return Math.min(R, rho) ** 2 / rho ** 2;
+  const a = R * R * Math.acos((d * d + R * R - rho * rho) / (2 * d * R)) + rho * rho * Math.acos((d * d + rho * rho - R * R) / (2 * d * rho))
+    - 0.5 * Math.sqrt((-d + R + rho) * (d + R - rho) * (d - R + rho) * (d + R + rho));
+  return Math.min(1, a / (Math.PI * rho * rho));
+}
+
+// ---------------------------------------------------------------- state
+const s = { kv: 20, gun: "lab6", track: true, tilt: 0, I1: 1.2809, I2: 0.4503, I3: 1.0037, I3f: 0, ap: 30, stig: 0, wd: 10, scan: 0, anim: false };
+let M = null;          // last computed model
+let sel = "c1";
+
+function lensK(srv) {
+  const I3 = s.I3 + s.I3f;
+  return {
+    k1: N[1] * (s.I1 + REM[1]) / (CAL[1] * srv) + N[2] * XT * s.I2 / srv,
+    k2: N[2] * (s.I2 + REM[2]) / (CAL[2] * srv) + N[1] * XT * s.I1 / srv,
+    k3: N[3] * (I3 + REM[3]) / (CAL[3] * srv)
+  };
+}
+const I3ofK = (k, srv) => k * CAL[3] * srv / N[3] - REM[3];
+
+function compute() {
+  const srv = srvOf(s.kv), g = gunAt(s.kv, s.gun), d0 = g[2], B = g[1], dE = g[3];
+  const { k1, k2, k3 } = lensK(srv);
+  const f1 = fOf(1, k1), f2 = fOf(2, k2), f3 = fOf(3, k3);
+  const [zh3, zh3p] = c3Planes(k3 * k3);
+  const zs = (s.wd / 1000 - WD_B) / WD_A;
+  const R = s.ap / 2e6;
+  const th = s.scan * 0.04, th1 = -th * (Z_PIV - Z_SL) / (Z_SL - Z_SU), th2 = th - th1;
+  const stigP = s.stig * 0.6;                    // ±0.6 dioptres of x / y difference at full scale
+
+  const elems = plane => [
+    { z: Z_ALIGN, t: "kick", a: plane === "x" ? s.tilt * 1e-3 : 0 },
+    { z: ZH1, zp: ZH1P, t: "lens", f: f1 },
+    { z: ZH2, zp: ZH2P, t: "lens", f: f2 },
+    { z: Z_AP, t: "ap" },
+    { z: Z_STIG, t: "pow", P: plane === "x" ? stigP : -stigP },
+    { z: Z_SU, t: "kick", a: plane === "x" ? th1 : 0 },
+    { z: Z_SL, t: "kick", a: plane === "x" ? th2 : 0 },
+    { z: zh3, zp: zh3p, t: "lens", f: f3 }
+  ];
+  const EL = { x: elems("x"), y: elems("y") };
+  function trace(y, a, plane, noClip) {
+    const pts = [[Z_GUN, y]]; let z = Z_GUN, r = y, rAp = 0;
+    for (const e of EL[plane]) {
+      r += a * (e.z - z); z = e.z; pts.push([z, r]);
+      if (e.t === "kick") a += e.a;
+      else if (e.t === "pow") a -= r * e.P;
+      else if (e.t === "lens") { if (isFinite(e.f)) a -= r / e.f; z = e.zp; pts.push([z, r]); }
+      else if (e.t === "ap") { rAp = r; if (!noClip && Math.abs(r) > R) return { pts, clipped: true, rAp }; }
+    }
+    r += a * (zs - z); pts.push([zs, r]);
+    return { pts, clipped: false, rAp, rS: r, aS: a };
+  }
+  // the gun-to-aperture transfer is linear: r_ap = Ty·y + Ta·a + C
+  function coeffs(plane) {
+    const C = trace(0, 0, plane, true).rAp;
+    return { C, Ty: (trace(1e-6, 0, plane, true).rAp - C) / 1e-6, Ta: (trace(0, 1e-6, plane, true).rAp - C) / 1e-6 };
+  }
+  function rays(plane) {
+    const { C, Ty, Ta } = coeffs(plane), pass = [], clip = [];
+    for (const y of [-d0 / 2, -d0 / 4, 0, d0 / 4, d0 / 2]) {
+      let lo = -ALPHA_G, hi = ALPHA_G;
+      if (Math.abs(Ta) > 1e-15) {
+        let a1 = (-R - Ty * y - C) / Ta, a2 = (R - Ty * y - C) / Ta;
+        if (a1 > a2) [a1, a2] = [a2, a1];
+        lo = Math.max(lo, a1); hi = Math.min(hi, a2);
+      } else if (Math.abs(Ty * y + C) > R) { lo = 1; hi = 0; }
+      if (lo <= hi) for (let i = 0; i < 7; i++) pass.push(trace(y, lo + (hi - lo) * i / 6, plane, false));
+      if (y === 0 || Math.abs(y) === d0 / 2) for (let i = 0; i < 15; i++) {
+        const a = -ALPHA_G + 2 * ALPHA_G * i / 14;
+        if (a < lo || a > hi) clip.push(trace(y, a, plane, false));
+      }
+    }
+    return { pass: pass.filter(r => !r.clipped), clip, C, Ty, Ta };
+  }
+  const X = rays("x"), Y = rays("y");
+
+  // crossovers (paraxial images of the gun crossover)
+  const x1 = image(ZH1, ZH1P, f1, Z_GUN);
+  const x2 = x1 ? image(ZH2, ZH2P, f2, x1.z) : image(ZH2, ZH2P, f2, Z_GUN);
+  const zObj = x2 ? x2.z : (x1 ? x1.z : Z_GUN);
+  const x3 = image(zh3, zh3p, f3, zObj);
+  const mTot = Math.abs((x1 ? x1.m : 1) * (x2 ? x2.m : 1) * (x3 ? x3.m : 1));
+  const m3 = x3 ? Math.abs(x3.m) : 0.1;
+
+  // probe current: brightness × source area × gun acceptance, times the share of the beam the aperture passes
+  const rho = Math.abs(X.Ta) * ALPHA_G + Math.abs(X.Ty) * d0 / 2;
+  const frac = overlapFrac(R, rho, Math.abs(X.C));
+  const Itot = B * (Math.PI * d0 * d0 / 4) * Math.PI * ALPHA_G * ALPHA_G;
+  const Ip = Itot * frac;
+
+  // probe size
+  const lam = 1.22643e-9 / srv;
+  const k32 = k3 * k3, Pk = 15.0471 / k32 + 0.00261369 + 0.000332747 * k32;
+  const Cs = Pk ** 3 * (1 + m3) ** 4, Cc = isFinite(f3) ? f3 : 0.02;
+  function spot(set) {
+    if (!set.pass.length) return null;
+    const rs = set.pass.map(r => r.rS), as = set.pass.map(r => r.aS);
+    const geo = Math.max(...rs) - Math.min(...rs), alpha = (Math.max(...as) - Math.min(...as)) / 2;
+    const ds = 0.5 * Cs * alpha ** 3, dc = Cc * (dE / (s.kv * 1000)) * alpha, dd = alpha > 0 ? 1.22 * lam / alpha : 0;
+    return { geo, alpha, ds, dc, dd, d: Math.hypot(geo, ds, dc, dd), c: (Math.max(...rs) + Math.min(...rs)) / 2 };
+  }
+  const SX = spot(X), SY = spot(Y);
+  const kMax = { 1: kMaxOf(1), 2: kMaxOf(2) };
+  return { srv, d0, B, dE, k1, k2, k3, f1, f2, f3, zh3, zh3p, zs, R, X, Y, x1, x2, x3, mTot, frac, Ip, Itot, rho, SX, SY, Cs, Cc, lam, th, kMax, k3ok: k3 >= K3_MIN && k3 <= K3_MAX };
+}
+
+function autofocus() {
+  const srv = srvOf(s.kv), zs = (s.wd / 1000 - WD_B) / WD_A;
+  const save = [s.I3, s.I3f], stig = s.stig;
+  const err = I => {
+    s.I3 = I; s.I3f = 0;
+    const { k1, k2, k3 } = lensK(srv);
+    const x1 = image(ZH1, ZH1P, fOf(1, k1), Z_GUN);
+    const x2 = x1 ? image(ZH2, ZH2P, fOf(2, k2), x1.z) : image(ZH2, ZH2P, fOf(2, k2), Z_GUN);
+    const [zh, zhp] = c3Planes(k3 * k3);
+    const x3 = image(zh, zhp, fOf(3, k3), x2 ? x2.z : Z_GUN);
+    return (x3 ? x3.z : 1) - zs;
+  };
+  let lo = I3ofK(K3_MIN, srv), hi = I3ofK(K3_MAX, srv);
+  if (err(lo) < 0 || err(hi) > 0) { s.I3 = save[0]; s.I3f = save[1]; return false; }
+  for (let i = 0; i < 60; i++) { const m = (lo + hi) / 2; if (err(m) > 0) lo = m; else hi = m; }
+  const I = (lo + hi) / 2;
+  s.I3 = Math.round(I * 1000) / 1000; s.I3f = I - s.I3; s.stig = stig;
+  return true;
+}
+
+// ---------------------------------------------------------------- parts list
+const PARTS = [
+  { id: "fil", name: "Filament (cathode)", z: Z_FIL, cert: "estimated", note: "Thermionic hairpin. Data.vac configures a tungsten filament (EHT filament type 0), but LEO-32's lens model used its LaB6 gun data, probably an off-by-one in the filament index. Six older copies of Data.vac say LaB6. The filament sits a few millimetres above the gun crossover; the exact spacing isn't in the software." },
+  { id: "weh", name: "Wehnelt", z: Z_WEH, cert: "estimated", note: "The negatively biased cap around the filament. Its field pulls the emitted electrons into the gun crossover just below it. The bias is part of the EHT unit (emission control)." },
+  { id: "xo", name: "Gun crossover", z: Z_GUN, cert: "decoded", note: "The effective electron source, 534 mm above the objective (a constant in LEO-32's condenser and Optibeam code). Its diameter and brightness come from the gun table at the present kV: for example about 13 µm at 20 kV with the LaB6 data LEO-32 used, or 29 µm with the tungsten data." },
+  { id: "an", name: "Anode", z: Z_AN, cert: "estimated", note: "The grounded electrode the beam is accelerated towards. LEO-32 also knows a low-kV anode (the \"low kV spacer\", with its own gun tables for 0.1–3 kV), selectable only with the beam off." },
+  { id: "align", name: "Gun alignment coils", z: Z_ALIGN, cert: "estimated", note: "LEO-32 has gun alignment parameters for two coil sets (AP_GUNALIGN_X/Y and AP_GUNLOWER_X/Y), so a two-stage tilt/shift deflector exists below the gun. Their height isn't known. The slider tilts the beam here: a misaligned gun shifts the beam off the final aperture and the probe current drops." },
+  { id: "spray", name: "Spray aperture", z: Z_SPRAY, cert: "typical", note: "Most columns of this kind have one or more fixed apertures in the liner to stop stray electrons. Nothing in LEO-32 refers to one; its position is a guess. It is drawn but doesn't cut the beam in this model." },
+  { id: "c1", name: "C1 condenser", z: ZH1, cert: "decoded", note: "First condenser, principal planes 366 mm above the objective, 1000 turns (LEO-32 lens records). It demagnifies the gun crossover. More current makes a smaller crossover higher up, spreads the beam wider at the final aperture, and so reduces probe current. Focal length runs from 77 mm down to about 5 mm. C1 and C2 are coupled by a small crosstalk term (4.2 %, Data.vac)." },
+  { id: "c2", name: "C2 condenser", z: ZH2, cert: "decoded", note: "Second condenser, 207 mm above the objective. With C1 it sets the total demagnification. It also places the final crossover relative to the aperture, which sets the convergence angle at the specimen. In LEO-32's Depth mode C2 runs at its strongest setting (f = 3.68 mm)." },
+  { id: "conj", name: "Conjugate plane", z: Z_CONJ, cert: "decoded", note: "Data.vac \"Conjugate Position\", 164 mm above the objective, 4 mm above the final aperture. LEO-32's fixed-angle mode holds the C2 crossover here so that the aperture defines a constant convergence angle." },
+  { id: "ap", name: "Final aperture strip", z: Z_AP, cert: "decoded", note: "160 mm above the objective (LEO-32's column model). The strip holds 30, 50 and 750 µm holes at 0, 3 and 7 mm (Data.vac). It is moved by hand and nothing senses it: the operator tells LEO-32 which one is in use. This is the aperture that limits probe current and convergence angle." },
+  { id: "stig", name: "Stigmator (octupole)", z: Z_STIG, cert: "estimated", note: "LEO-32 drives X and Y stigmator channels (with stored limits and a compensation step), so an electrostatic or magnetic octupole exists. Its height isn't in the software; in columns like this it sits in the upper bore of the objective. The model applies a small opposite lens power in x and y." },
+  { id: "scanU", name: "Scan coils, upper", z: Z_SU, cert: "estimated", note: "Double-deflection scan coils. LEO-32's scan calculation pivots the beam at 5 mm above the objective's reference plane (decoded). The two coil heights here are estimates. The upper coil deflects the beam off axis, the lower one tilts it back through the pivot, so the beam rocks about the pivot and scans the specimen. Drive scales with √V and with working distance; beam shift and scan rotation go through the same coils." },
+  { id: "scanL", name: "Scan coils, lower", z: Z_SL, cert: "estimated", note: "Second stage of the double-deflection scan. See the upper coil." },
+  { id: "obj", name: "Objective lens (C3)", z: null, cert: "decoded", note: "Final lens, 1030 turns. Its principal planes sit about 6–9 mm above the reference plane and move with excitation (decoded formula). It images the C2 crossover onto the specimen: focusing and the displayed WD are the same thing. Spherical aberration Cs comes from LEO-32's formula. Chromatic aberration is not in LEO-32, so the page assumes Cc ≈ focal length." },
+  { id: "pla", name: "Pressure-limiting aperture", z: Z_POLE, cert: "typical", note: "VP instruments need a small aperture at the pole piece so the chamber can hold tens of pascals while the column stays at high vacuum. The 438VP must have one, but LEO-32 never mentions it; it is drawn but not modelled." },
+  { id: "bse", name: "BSE detector", z: 0.0004, cert: "typical", note: "An annular or 4-quadrant backscatter detector usually sits just under the pole piece. LEO-32 has a detector-type parameter but this machine's fit isn't confirmed." },
+  { id: "se", name: "SE detector (E–T)", z: null, cert: "typical", note: "Everhart–Thornley secondary-electron detector on the chamber side, with the collector bias LEO-32 sets (AP_COLLECTOR_BIAS). In VP mode a switchbox moves the signal to the VPSE detector." },
+  { id: "spec", name: "Specimen", z: null, cert: "decoded", note: "Sits at the working distance. LEO-32's internal WD, measured from the objective reference plane, is (displayed WD − 1.876 mm) / 1.217 (fitted from captures). The displayed WD range is 2–100 mm." }
+];
+
+// ---------------------------------------------------------------- drawing
+const cv = document.getElementById("col"), ctx = cv.getContext("2d");
+const sp = document.getElementById("spot"), sctx = sp.getContext("2d");
+let W = 500, H = 800, cx = 300, A = 20, LABW = 150;
+const R0 = 2e-6;
+const SEG = [[-0.562, -0.505, 0.11, "lin"], [-0.505, -0.088, 0.39, "lin"], [-0.088, -0.012, 0.19, "lin"], [-0.012, 0.09, 0.31, "sqrt"]];
+const TOP = 26, BOT = 22;
+function Yz(z) {
+  const H2 = H - TOP - BOT; let y = TOP;
+  for (const [a, b, fr, kind] of SEG) {
+    const h = fr * H2;
+    if (z <= b || b === 0.09) {
+      let t = (Math.min(Math.max(z, a), b) - a) / (b - a);
+      if (kind === "sqrt") t = Math.sqrt(t);
+      return y + t * h;
+    }
+    y += h;
+  }
+  return y;
+}
+const Xr = r => cx + A * Math.asinh(r / R0);
+const RPX = mm => A * Math.asinh(mm * 1e-3 / R0);   // radial px of a radius in mm
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+
+function resize() {
+  const box = document.getElementById("colWrap").getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  W = Math.max(300, box.width); H = Math.max(500, box.height);
+  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  LABW = W < 440 ? 112 : 150;
+  const rightW = W < 440 ? 70 : 92;
+  cx = LABW + (W - LABW - rightW) / 2;
+  A = ((W - LABW - rightW) / 2 - 6) / Math.asinh(2.2e-3 / R0);
+  draw();
+}
+
+function styleFor(cert) {
+  ctx.setLineDash(cert === "decoded" ? [] : cert === "estimated" ? [5, 3] : [1.5, 3]);
+}
+function partY(p) {
+  if (p.id === "obj") return Yz((M.zh3 + M.zh3p) / 2);
+  if (p.id === "spec") return Yz(M.zs);
+  if (p.id === "se") return Yz(Math.max(M.zs, 0.004) - 0.002);
+  return Yz(p.z);
+}
+
+function drawParts(C) {
+  const hi = id => sel === id;
+  ctx.lineWidth = 1.4;
+  const box = (y0, y1, x0, x1, p) => {
+    ctx.fillStyle = C.fill; ctx.strokeStyle = hi(p.id) ? C.accent : C.steel; styleFor(p.cert);
+    for (const sgn of [-1, 1]) {
+      const a = cx + sgn * x0, b = cx + sgn * x1;
+      ctx.beginPath(); ctx.rect(Math.min(a, b), y0, Math.abs(b - a), y1 - y0); ctx.fill(); ctx.stroke();
+    }
+  };
+  const plate = (y, hole, out, p, th = 3) => box(y - th / 2, y + th / 2, hole, out, p);
+  const out = RPX(2.2) + 4;
+  for (const p of PARTS) {
+    const y = partY(p);
+    switch (p.id) {
+      case "fil": {
+        ctx.strokeStyle = hi(p.id) ? C.accent : C.steel; styleFor(p.cert); ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(cx - 9, y - 16); ctx.lineTo(cx, y); ctx.lineTo(cx + 9, y - 16); ctx.stroke(); ctx.lineWidth = 1.4; break;
+      }
+      case "weh": { const yb = Yz(-0.539), yt = Yz(-0.556); box(yt, yb, 7, out * 0.55, p); box(yb - 3, yb, 4, out * 0.55, p); break; }
+      case "an": plate(y, 6, out * 0.7, p, 4); break;
+      case "align": case "scanU": case "scanL": {
+        const yy = p.id === "align" ? [Yz(Z_ALIGN), Yz(Z_ALIGN2)] : [y];
+        for (const q of yy) box(q - 4, q + 4, 10, 22, p);
+        break;
+      }
+      case "spray": plate(y, RPX(1.0), out * 0.85, p, 2); break;
+      case "c1": case "c2": box(y - 16, y + 16, RPX(1.6), out, p); break;
+      case "ap": {
+        ctx.fillStyle = C.fill; ctx.strokeStyle = hi(p.id) ? C.accent : C.steel; styleFor(p.cert);
+        for (const sgn of [-1, 1]) { ctx.beginPath(); ctx.rect(Math.min(cx + sgn * RPX(M.R * 1e3), cx + sgn * out), y - 2, Math.abs(out - RPX(M.R * 1e3)), 4); ctx.fill(); ctx.stroke(); }
+        break;
+      }
+      case "stig": {
+        ctx.strokeStyle = hi(p.id) ? C.accent : C.steel; styleFor(p.cert);
+        for (let i = 0; i < 8; i++) { const ang = i * Math.PI / 4 + Math.PI / 8, dx = Math.cos(ang) * 16; ctx.beginPath(); ctx.arc(cx + dx, y + Math.sin(ang) * 4, 2.2, 0, 7); ctx.stroke(); }
+        break;
+      }
+      case "obj": {
+        const yt = Yz(Z_OBJ_TOP), yb = Yz(Z_POLE), ym = Yz(-0.016);
+        ctx.fillStyle = C.fill; ctx.strokeStyle = hi(p.id) ? C.accent : C.steel; styleFor("decoded");
+        for (const sgn of [-1, 1]) {
+          ctx.beginPath();
+          ctx.moveTo(cx + sgn * 30, yt); ctx.lineTo(cx + sgn * out, yt); ctx.lineTo(cx + sgn * out, ym);
+          ctx.lineTo(cx + sgn * 14, yb); ctx.lineTo(cx + sgn * 8, yb); ctx.lineTo(cx + sgn * 30, ym - 6); ctx.closePath(); ctx.fill(); ctx.stroke();
+        }
+        // principal planes (decoded, move with excitation)
+        ctx.setLineDash([2, 2]); ctx.strokeStyle = C.decoded;
+        for (const z of [M.zh3, M.zh3p]) { const q = Yz(z); ctx.beginPath(); ctx.moveTo(cx - out * 0.6, q); ctx.lineTo(cx + out * 0.6, q); ctx.stroke(); }
+        break;
+      }
+      case "pla": plate(y, 4, 9, p, 2); break;
+      case "bse": box(y + 2, y + 6, 10, 30, p); break;
+      case "se": {
+        ctx.fillStyle = C.fill; ctx.strokeStyle = hi(p.id) ? C.accent : C.steel; styleFor(p.cert);
+        const x0 = cx + out * 0.62; ctx.beginPath(); ctx.moveTo(x0, y - 8); ctx.lineTo(x0 + 34, y - 14); ctx.lineTo(x0 + 34, y + 10); ctx.lineTo(x0, y + 6); ctx.closePath(); ctx.fill(); ctx.stroke();
+        break;
+      }
+      case "spec": {
+        ctx.fillStyle = C.fill; ctx.strokeStyle = hi(p.id) ? C.accent : C.steel; styleFor("decoded");
+        ctx.beginPath(); ctx.rect(cx - out * 0.55, y, out * 1.1, 7); ctx.fill(); ctx.stroke(); break;
+      }
+    }
+  }
+  ctx.setLineDash([]);
+}
+
+function drawRays(set, color, alpha, plane) {
+  ctx.strokeStyle = color; ctx.globalAlpha = alpha; ctx.lineWidth = 1;
+  for (const r of set) {
+    ctx.beginPath();
+    let first = true;
+    for (let i = 1; i < r.pts.length; i++) {
+      const [z0, r0] = r.pts[i - 1], [z1, r1] = r.pts[i];
+      if (plane === "y" && z1 < Z_STIG) continue;
+      const n = Math.max(1, Math.ceil(Math.abs(Yz(z1) - Yz(z0)) / 5));
+      for (let j = 0; j <= n; j++) {
+        const t = j / n, z = z0 + (z1 - z0) * t, rr = r0 + (r1 - r0) * t, X = Xr(rr), Y = Yz(z);
+        if (first) { ctx.moveTo(X, Y); first = false; } else ctx.lineTo(X, Y);
+      }
+    }
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+}
+
+function marker(z, label, C, side = "r", color) {
+  if (z == null || !isFinite(z) || z < -0.562 || z > 0.09) return null;
+  const y = Yz(z);
+  ctx.fillStyle = color || C.ink;
+  ctx.beginPath(); ctx.moveTo(cx, y - 4); ctx.lineTo(cx + 4, y); ctx.lineTo(cx, y + 4); ctx.lineTo(cx - 4, y); ctx.closePath(); ctx.fill();
+  return { y, label, color: color || C.muted };
+}
+
+function layoutLabels(items, minGap) {
+  items.sort((a, b) => a.y - b.y);
+  for (let i = 0; i < items.length; i++) items[i].ly = Math.max(items[i].y, i ? items[i - 1].ly + minGap : TOP - 10);
+  for (let i = items.length - 2; i >= 0; i--) if (items[i].ly > items[i + 1].ly - minGap) items[i].ly = items[i + 1].ly - minGap;
+  const maxY = H - 6;
+  if (items.length && items[items.length - 1].ly > maxY) {
+    items[items.length - 1].ly = maxY;
+    for (let i = items.length - 2; i >= 0; i--) items[i].ly = Math.min(items[i].ly, items[i + 1].ly - minGap);
+  }
+  return items;
+}
+
+function draw() {
+  if (!M) return;
+  const C = { ink: css("--ink"), muted: css("--muted"), rule: css("--rule"), steel: css("--steel"), fill: css("--steel-fill"), beam: css("--beam"), beamy: css("--beam-y"), clip: css("--clip"), accent: css("--accent"), decoded: css("--decoded"), estimated: css("--estimated"), typical: css("--typical"), panel: css("--panel") };
+  ctx.clearRect(0, 0, W, H);
+  // scale-zone ticks and the optical axis
+  ctx.strokeStyle = C.rule; ctx.lineWidth = 1; ctx.setLineDash([4, 4]);
+  ctx.beginPath(); ctx.moveTo(cx, TOP - 14); ctx.lineTo(cx, H - 4); ctx.stroke(); ctx.setLineDash([]);
+  ctx.font = "10.5px " + css("--mono"); ctx.fillStyle = C.muted; ctx.textAlign = "right";
+  for (const [a] of SEG.slice(1)) {
+    const y = Yz(a); ctx.beginPath(); ctx.moveTo(W - 10, y - 3); ctx.lineTo(W - 4, y + 3); ctx.moveTo(W - 10, y + 1); ctx.lineTo(W - 4, y + 7); ctx.stroke();
+  }
+  ctx.fillText("scale changes ⫽", W - 4, TOP - 12);
+
+  drawParts(C);
+  // conjugate plane
+  ctx.strokeStyle = C.decoded; ctx.setLineDash([1, 3]); ctx.beginPath(); const yc = Yz(Z_CONJ); ctx.moveTo(cx - RPX(2.2), yc); ctx.lineTo(cx + RPX(2.2), yc); ctx.stroke(); ctx.setLineDash([]);
+  // rays
+  drawRays(M.X.clip, C.clip, 0.32, "x");
+  drawRays(M.X.pass, C.beam, 0.38, "x");
+  if (Math.abs(s.stig) > 0.005) {
+    ctx.setLineDash([4, 3]); drawRays(M.Y.pass, C.beamy, 0.32, "y"); ctx.setLineDash([]);
+  }
+  // pivot
+  ctx.strokeStyle = C.decoded; ctx.lineWidth = 1; const yp = Yz(Z_PIV); ctx.beginPath(); ctx.moveTo(cx - 6, yp); ctx.lineTo(cx + 6, yp); ctx.moveTo(cx, yp - 6); ctx.lineTo(cx, yp + 6); ctx.stroke();
+
+  // right-hand labels (computed points)
+  const right = [];
+  const r1 = M.x1 && M.x1.z > ZH1P ? marker(M.x1.z, "C1 crossover", C) : null; if (r1) right.push(r1);
+  const r2 = M.x2 && M.x2.z > ZH2P ? marker(M.x2.z, "C2 crossover", C) : null; if (r2) right.push(r2);
+  if (M.x3 && M.x3.z > M.zh3p && M.x3.z < 0.09) { const r3 = marker(M.x3.z, "focus", C, "r", C.accent); if (r3) right.push(r3); }
+  right.push({ y: yc, label: "conjugate plane", color: C.decoded });
+  right.push({ y: yp, label: "scan pivot", color: C.decoded });
+  ctx.font = "11px " + css("--display"); ctx.textAlign = "left";
+  for (const it of layoutLabels(right, 13)) {
+    ctx.fillStyle = it.color; ctx.strokeStyle = C.rule; ctx.lineWidth = 1;
+    const xl = W - (W < 440 ? 68 : 90);
+    ctx.beginPath(); ctx.moveTo(cx + 8, it.y); ctx.lineTo(xl - 4, it.ly); ctx.stroke();
+    ctx.fillText(it.label, xl, it.ly + 4);
+  }
+  // left-hand labels (parts)
+  const left = PARTS.map(p => ({ y: partY(p), label: p.name, p }));
+  ctx.font = (W < 440 ? "10.5px " : "11.5px ") + css("--display");
+  for (const it of layoutLabels(left, W < 440 ? 13 : 14.5)) {
+    const col = C[it.p.cert];
+    ctx.strokeStyle = sel === it.p.id ? C.accent : C.rule; ctx.lineWidth = sel === it.p.id ? 1.4 : 1;
+    ctx.beginPath(); ctx.moveTo(LABW - 4, it.ly); ctx.lineTo(cx - RPX(2.2) - 6, it.y); ctx.stroke();
+    ctx.fillStyle = col; ctx.beginPath(); ctx.arc(7, it.ly, 3.2, 0, 7); ctx.fill();
+    ctx.fillStyle = sel === it.p.id ? C.accent : C.ink;
+    ctx.font = (sel === it.p.id ? "600 " : "") + (W < 440 ? "10.5px " : "11.5px ") + css("--display");
+    let t = it.label; while (ctx.measureText(t).width > LABW - 20 && t.length > 4) t = t.slice(0, -2);
+    if (t !== it.label) t = t.trimEnd() + "…";
+    ctx.fillText(t, 14, it.ly + 4);
+    it.p._ly = it.ly;
+  }
+  drawSpot(C);
+}
+
+function nice(x) { const p = 10 ** Math.floor(Math.log10(x)), m = x / p; return (m < 1.5 ? 1 : m < 3.5 ? 2 : m < 7.5 ? 5 : 10) * p; }
+function fmtLen(m) { const a = Math.abs(m); return a >= 1e-3 ? (m * 1e3).toFixed(2) + " mm" : a >= 1e-6 ? (m * 1e6).toFixed(a < 1e-5 ? 2 : 1) + " µm" : (m * 1e9).toFixed(a < 1e-8 ? 1 : 0) + " nm"; }
+function drawSpot(C) {
+  const w = 160, h = 160; sctx.clearRect(0, 0, w, h);
+  sctx.strokeStyle = C.rule; sctx.lineWidth = 1; sctx.beginPath(); sctx.moveTo(w / 2, 8); sctx.lineTo(w / 2, h - 26); sctx.moveTo(8, (h - 18) / 2); sctx.lineTo(w - 8, (h - 18) / 2); sctx.stroke();
+  const L = document.getElementById("spotL");
+  if (!M.SX || !M.SY) { sctx.fillStyle = C.muted; sctx.font = "12px " + css("--display"); sctx.textAlign = "center"; sctx.fillText("no beam", w / 2, h / 2); L.textContent = "beam blocked"; return; }
+  const dx = M.SX.d, dy = M.SY.d, big = Math.max(dx, dy), scale = 90 / big;
+  sctx.fillStyle = C.beam; sctx.globalAlpha = 0.35; sctx.beginPath(); sctx.ellipse(w / 2, (h - 18) / 2, dx * scale / 2, dy * scale / 2, 0, 0, 7); sctx.fill();
+  sctx.globalAlpha = 1; sctx.strokeStyle = C.beam; sctx.stroke();
+  const bar = nice(big * 0.6), bp = bar * scale;
+  sctx.strokeStyle = C.ink; sctx.lineWidth = 2; sctx.beginPath(); sctx.moveTo(w / 2 - bp / 2, h - 12); sctx.lineTo(w / 2 + bp / 2, h - 12); sctx.stroke();
+  sctx.fillStyle = C.muted; sctx.font = "11px " + css("--mono"); sctx.textAlign = "center"; sctx.fillText(fmtLen(bar), w / 2, h - 16);
+  L.textContent = "probe cross-section, x × y: " + fmtLen(dx) + " × " + fmtLen(dy);
+}
+
+// ---------------------------------------------------------------- readouts
+function fmtI(A) { return A >= 1e-9 ? (A * 1e9).toFixed(A >= 1e-8 ? 1 : 2) + " nA" : A >= 1e-12 ? (A * 1e12).toFixed(A >= 1e-11 ? 0 : 1) + " pA" : (A * 1e15).toFixed(0) + " fA"; }
+const above = z => z == null ? "—" : !isFinite(z) ? "at infinity" : (-z * 1e3).toFixed(1) + " mm";
+function readouts() {
+  const S = M.SX, rows = [];
+  rows.push(["Probe current (est.)", fmtI(M.Ip), true]);
+  rows.push(["Probe diameter, x", S ? fmtLen(S.d) : "—", true]);
+  rows.push(["  source image + defocus", S ? fmtLen(S.geo) : "—"]);
+  rows.push(["  spherical (Cs " + (M.Cs * 1e3).toFixed(0) + " mm)", S ? fmtLen(S.ds) : "—"]);
+  rows.push(["  chromatic (ΔE " + M.dE.toFixed(2) + " eV)", S ? fmtLen(S.dc) : "—"]);
+  rows.push(["  diffraction", S ? fmtLen(S.dd) : "—"]);
+  rows.push(["Convergence half-angle", S ? (S.alpha * 1e3).toFixed(2) + " mrad" : "—"]);
+  rows.push(["Total demagnification", M.mTot > 0 ? "1 / " + Math.round(1 / M.mTot).toLocaleString() : "—"]);
+  rows.push(["f1 / f2 / f3", [M.f1, M.f2, M.f3].map(f => isFinite(f) ? (f * 1e3).toFixed(1) : "∞").join(" / ") + " mm"]);
+  rows.push(["C1 crossover above obj.", M.x1 ? above(M.x1.z) : "—"]);
+  rows.push(["C2 crossover above obj.", M.x2 ? above(M.x2.z) : "—"]);
+  rows.push(["Beam footprint at aperture", "Ø " + fmtLen(2 * M.rho) + ", " + (M.frac * 100).toPrecision(2) + " % passes"]);
+  const fov = Math.abs(0.04 * 2 * (M.zs - Z_PIV));
+  rows.push(["Scan field at full sweep", fmtLen(fov) + " ≈ " + Math.round(0.088 / fov) + "×"]);
+  document.getElementById("ro").innerHTML = rows.map(([a, b, big]) => `<dt>${a.replace(/^  /, "&ensp;")}</dt><dd${big ? ' class="big"' : ""}>${b}</dd>`).join("");
+  const st = [];
+  if (!S) st.push("<b>No electrons reach the specimen.</b> The beam misses the final aperture: re-centre the gun alignment or change the condensers.");
+  if (M.x3) {
+    const e = M.x3.z - M.zs;
+    if (Math.abs(e) < 1e-6) st.push("In focus.");
+    else st.push(`Focus lands ${fmtLen(Math.abs(e))} ${e > 0 ? "below the specimen (underfocus: objective too weak)" : "above the specimen (overfocus: objective too strong)"}.`);
+  }
+  if (!M.k3ok) st.push("<b>Objective outside LEO-32's excitation range</b> (k 2.88–10.68).");
+  if (M.k1 > M.kMax[1]) st.push("<b>C1 past its strongest setting.</b> The model's focal length rises again here.");
+  if (M.k2 > M.kMax[2]) st.push("<b>C2 past its strongest setting.</b>");
+  if (Math.abs(s.stig) > 0.005) st.push("Stigmator on: dashed rays show the y plane focusing at a different height.");
+  document.getElementById("status").innerHTML = st.join(" ");
+}
+
+// ---------------------------------------------------------------- UI
+const $ = id => document.getElementById(id);
+function syncUI() {
+  $("kv").value = s.kv; $("kvO").textContent = s.kv.toFixed(1) + " kV";
+  $("tilt").value = s.tilt; $("tiltO").textContent = (s.tilt >= 0 ? "+" : "") + s.tilt.toFixed(2) + " mrad";
+  $("c1").value = s.I1; $("c1O").textContent = s.I1.toFixed(3) + " A";
+  $("c2").value = s.I2; $("c2O").textContent = s.I2.toFixed(3) + " A";
+  $("c3").value = s.I3; $("c3O").textContent = (s.I3 + s.I3f).toFixed(4) + " A";
+  $("c3f").value = s.I3f; $("c3fO").textContent = (s.I3f >= 0 ? "+" : "") + (s.I3f * 1e3).toFixed(2) + " mA";
+  $("stig").value = s.stig; $("stigO").textContent = (s.stig >= 0 ? "+" : "") + s.stig.toFixed(2);
+  $("wd").value = s.wd; $("wdO").textContent = s.wd.toFixed(1) + " mm";
+  $("scan").value = s.scan; $("scanO").textContent = (s.scan * 100).toFixed(0) + " %";
+  for (const b of $("gun").children) b.setAttribute("aria-pressed", b.dataset.v === s.gun);
+  for (const b of $("ap").children) b.setAttribute("aria-pressed", +b.dataset.v === s.ap);
+}
+function update() { M = compute(); syncUI(); readouts(); draw(); }
+
+function showNote(id) {
+  sel = id;
+  const p = PARTS.find(q => q.id === id);
+  const lab = { decoded: "Position decoded", estimated: "Known part, position estimated", typical: "Typical part, assumed" }[p.cert];
+  $("note").innerHTML = `<h2>Selected part</h2><h3>${p.name}</h3><span class="chip ${p.cert}">${lab}</span><p>${p.note}</p>`;
+  for (const tr of $("parts").rows) tr.classList.toggle("sel", tr.dataset.id === id);
+  draw();
+}
+function buildParts() {
+  const zOf = p => p.id === "obj" ? "6–9" : p.id === "spec" ? "WD" : p.id === "se" ? "side" : (-p.z * 1e3).toFixed(0);
+  $("parts").innerHTML = `<tr style="cursor:default"><td style="color:var(--muted)">Part</td><td style="color:var(--muted)">Location</td><td class="z">mm above obj.</td></tr>` +
+    PARTS.map(p => `<tr data-id="${p.id}" tabindex="0"><td>${p.name}</td><td><span class="chip ${p.cert}">${{ decoded: "decoded", estimated: "estimated", typical: "assumed" }[p.cert]}</span></td><td class="z">${zOf(p)}</td></tr>`).join("");
+  for (const tr of $("parts").rows) if (tr.dataset.id) {
+    tr.addEventListener("click", () => showNote(tr.dataset.id));
+    tr.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); showNote(tr.dataset.id); } });
+  }
+}
+function applyPreset(i) {
+  const [, kv, wd, ap, I] = PRESETS[i];
+  Object.assign(s, { kv, wd, ap, I1: I[0], I2: I[1], I3: Math.round(I[2] * 1000) / 1000, I3f: I[2] - Math.round(I[2] * 1000) / 1000, stig: 0, tilt: 0, scan: 0, gun: "lab6" });
+  update();
+}
+
+$("preset").innerHTML = PRESETS.map((p, i) => `<option value="${i}">${p[0]}</option>`).join("") + `<option value="-1" hidden>Custom</option>`;
+$("preset").addEventListener("change", e => applyPreset(+e.target.value));
+const custom = () => { $("preset").value = "-1"; };
+$("kv").addEventListener("input", e => {
+  const kv = +e.target.value;
+  if (s.track) {
+    const r = srvOf(kv) / srvOf(s.kv);
+    s.I1 = (s.I1 + REM[1]) * r - REM[1]; s.I2 = (s.I2 + REM[2]) * r - REM[2];
+    const I3 = (s.I3 + s.I3f + REM[3]) * r - REM[3]; s.I3 = Math.round(I3 * 1000) / 1000; s.I3f = I3 - s.I3;
+  }
+  s.kv = kv; custom(); update();
+});
+$("track").addEventListener("change", e => { s.track = e.target.checked; });
+for (const [id, key, f] of [["tilt", "tilt"], ["c1", "I1"], ["c2", "I2"], ["c3", "I3"], ["c3f", "I3f"], ["stig", "stig"], ["wd", "wd"], ["scan", "scan"]])
+  $(id).addEventListener("input", e => { s[key] = +e.target.value; if (id !== "scan" && id !== "stig") custom(); update(); });
+$("gun").addEventListener("click", e => { const v = e.target.dataset.v; if (v) { s.gun = v; update(); } });
+$("ap").addEventListener("click", e => { const v = e.target.dataset.v; if (v) { s.ap = +v; custom(); update(); } });
+$("af").addEventListener("click", () => {
+  if (!autofocus()) { $("status").innerHTML = "<b>The objective can't reach this WD</b> with the present condenser setting."; return; }
+  update();
+});
+let t0 = null;
+function anim(t) {
+  if (!s.anim) return;
+  if (t0 == null) t0 = t;
+  const ph = ((t - t0) / 2400) % 1;
+  s.scan = ph < 0.85 ? -1 + 2 * ph / 0.85 : 1 - 2 * (ph - 0.85) / 0.15;     // sawtooth with flyback
+  update(); requestAnimationFrame(anim);
+}
+$("scanAnim").addEventListener("change", e => { s.anim = e.target.checked; t0 = null; if (s.anim) requestAnimationFrame(anim); });
+
+cv.addEventListener("click", e => {
+  const b = cv.getBoundingClientRect(), y = e.clientY - b.top, x = e.clientX - b.left;
+  let best = null, bd = 1e9;
+  for (const p of PARTS) {
+    const d = x < LABW && p._ly != null ? Math.abs(p._ly - y) : Math.abs(partY(p) - y);
+    if (d < bd) { bd = d; best = p; }
+  }
+  if (best && bd < 14) showNote(best.id);
+});
+
+const mq = matchMedia("(prefers-color-scheme: dark)");
+mq.addEventListener?.("change", draw);
+new MutationObserver(draw).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+new ResizeObserver(resize).observe($("colWrap"));
+document.fonts?.ready.then(draw);
+
+buildParts();
+applyPreset(0);
+showNote("c1");
+resize();
+})();
+</script>
