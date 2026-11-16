@@ -826,5 +826,5 @@ if (prefs.demo) worker.postMessage({ type: "demo", on: true });
 updateScanButtons();
 render();
 if (!box.supported) { $("btnBox").title = "This browser has no Web Serial: open the page in Chrome or Edge"; chip($("btnBox"), "bad"); toast($("btnBox").title); }
-else box.autoConnect().then((ok) => { if (!ok) chip($("btnBox"), "bad"); });
+else { box.watchUnplug(); chip($("btnBox"), "bad"); }       // connects only from the Control box button
 })();

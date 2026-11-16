@@ -17,9 +17,9 @@ This is the operator interface for the microscope. It runs in **Chrome or Edge**
    ```
    It needs only the Python standard library. Options: `--port 8438`, `--obi-host`, `--obi-port 2224`.
 3. Open the page in Chrome or Edge, either way:
-   - **http://localhost:8438** (served by the bridge). Recommended: the browser remembers the serial-port permission, so the page reconnects to the control box by itself.
-   - `index.html` opened straight from disk. This also works, using plain scripts and a worker built in-page, and imaging reaches the bridge at `ws://localhost:8438`. The browser may ask for the serial port again after each reload.
-4. Click **Control box** in the top bar and pick the Teensy. After the first time, the page reconnects to it automatically, including after an unplug and replug.
+   - **http://localhost:8438** (served by the bridge). Recommended.
+   - `index.html` opened straight from disk. This also works, using plain scripts and a worker built in-page, and imaging reaches the bridge at `ws://localhost:8438`. 
+4. Click **Control box** in the top bar and pick the Teensy. The page never connects by itself (not on load, not when a USB device is plugged in), because another Teensy on the PC could be picked up by mistake. After a reload, an unplug or a disconnect, click **Control box** again.
 
 The bridge relays bytes and does nothing else. The control-box functions work without it; only imaging needs it.
 
@@ -73,7 +73,7 @@ Page preferences are kept in the browser (`localStorage`). Machine settings live
 | `index.html`, `css/app.css` | layout and styling |
 | `js/app.js` | page logic: status rendering, controls, imaging, developer tools |
 | (all scripts) | plain scripts, not ES modules, so the page also runs from `file://` |
-| `js/teensy.js` | Web Serial client for the control box (command ids, replies, telemetry, auto-reconnect) |
+| `js/teensy.js` | Web Serial client for the control box (command ids, replies, telemetry, unplug detection; connects only when the user picks a port) |
 | `js/obi-worker.js` | Web Worker (started from a Blob of `obiWorkerMain`): OBI binary protocol (Synchronize / RasterRegion / RasterPixelRun / Flush), frame parsing with sync-cookie checks, demo source |
 | `js/viewer.js` | WebGL2 display (8-bit and 16-bit textures, black / white levels applied in the shader) |
 | `js/tiff.js` | 8/16-bit TIFF writer |

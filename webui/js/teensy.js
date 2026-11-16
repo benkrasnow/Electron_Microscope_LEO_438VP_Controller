@@ -17,15 +17,11 @@ class Teensy extends EventTarget {
 
   get supported() { return "serial" in navigator; }
 
-  // Reconnect to a port this page was granted before (no chooser needed), and follow plug / unplug.
-  async autoConnect() {
-    if (!this.supported) return false;
-    navigator.serial.addEventListener("connect", (e) => { if (!this.connected) this.open(e.target).catch(() => {}); });
+  // Notice when the open port is unplugged. Never connects by itself: any Teensy on this PC may be
+  // a different device, so the page opens a port only when the user picks one (choose()).
+  watchUnplug() {
+    if (!this.supported) return;
     navigator.serial.addEventListener("disconnect", (e) => { if (e.target === this.port) this.lost("unplugged"); });
-    const ports = await navigator.serial.getPorts();
-    const p = ports.find(p => p.getInfo().usbVendorId === PJRC_VID) || ports[0];
-    if (p) { try { await this.open(p); return true; } catch { /* fall through */ } }
-    return false;
   }
 
   async choose() {
