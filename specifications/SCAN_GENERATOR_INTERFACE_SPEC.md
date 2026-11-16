@@ -4,7 +4,7 @@
 |---|---|
 | Subsystem | Scan generator / electron-optics ("EO") board: X and Y scan, scan-coil amplitude / range / rotation / shift, objective and condenser lens DACs, stigmators, focus wobble, frame and line gating |
 | Host in the original system | ISA image-processor (IP) board. Its ADSP-21xx DSP drives a "remote register bus" (DM 0x3400 + n, busy flag at DM 0x37FF; target 0x40 = EO, 0x20 = HRRU) that is serialised onto the fibers |
-| Revision | **1.2**, 2026-11-15: lens section rewritten after the 2026-11-15 optics captures and the LEO-32 column-model decode (`ELECTRON_OPTICS_MODEL.md`) (1.1 2026-11-13; 1.0 same day: beam-off tests; 0.9 2026-11-12) |
+| Revision | **1.2.1**, 2026-11-15: §5.7–5.11 (dynamic focus, scan modes, wobble, freeze, boot) restored after being dropped in 1.2; 1.2: lens section rewritten after the 2026-11-15 optics captures and the LEO-32 column-model decode (`ELECTRON_OPTICS_MODEL.md`) (1.1 2026-11-13; 1.0 same day: beam-off tests; 0.9 2026-11-12) |
 | Basis | MSO24 captures of all four fibers while operating every LEO-32 scan and lens control, beam off and beam on under vacuum (probe current, EHT, Optibeam modes), including a cold boot; about 130 settled lens states on 2026-11-15 (`scope_tools/EO_OPTICS_TEST_PLAN.md`); photos of the EO board; the static EO register map from the drive image. Test log: `scope_tools/SCAN_FIBER_NOTES.md` |
 
 Confidence markers: **[C]** confirmed by capture, **[F]** from the original firmware / software (static analysis), **[I]** inferred, needs verification.
@@ -236,6 +236,65 @@ Y → coil A = 32768 + T·M·gA·sin(θ + 45°)            Y → coil B = 32768 
 - **kV:** the whole lens block is recomputed after each EHT change (first update within 3 counts of the settled value). The objective scales with √(relativistic kV); the condensers do not, because Optibeam re-solves them for the gun brightness at the new kV.
 - **Magnification** sends no lens writes. Lens states repeat to within a few counts after any sequence of changes (no hysteresis).
 - The full data set (140 steps) is `analysis/optics/eo_capture_2026-11-15.csv`. The column model that reproduces it (objective within 1.6 counts rms, condensers within about 3–9 % of the lens current) is `ELECTRON_OPTICS_MODEL.md` §13, implemented in the control-box firmware (`optics.cpp`).
+
+### 5.7 Dynamic focus **[C]**
+- Enable (non-zero angle): read chip 1 DAC0 / DAC1, then **write chip 1 DAC1 once per line, ~22 µs after the Y write**.
+- **DAC1 = focus + k·(Y − 32768)**; at 30°, 86×: DAC1 = 2087.3 + 0.004465·Y (centre = focus value, ±146 counts over the frame). Slope ∝ tan(angle) × scan size **[I]**.
+- At 0°: only the weights are re-sent. Off: the per-line writes stop.
+
+### 5.8 Scan modes **[C]**
+- **Reduced area (window):** ramp set-up sent twice (old values, then new): X r00 = 16895, r08 = 512, r01 = 116; Y r00 = 16639, r08 = 384, r01 = 252; chip 2 DAC1 = ~1088; then the speed block. Same pixel pitch as full frame, central half of each axis. Line period 2.811 → 1.736 ms at speed 5 (800 instead of 1296 clocks per divider unit).
+- **Line scan:** chip 3 r00 = line Y position (e.g. 16219), r08 = 10, r01 = 6; the per-line Y write stays at the line position; X keeps scanning; F1 and F2 held high.
+- **Spot:** chip 2 control 0 → options 1, routing 4, r0A 1, control 0x8422, DAC1 41, chip 4 DAC4 = 1, r0A 15, then **chip 2 DAC4 = X position, chip 3 DAC4 = Y position** (16-bit, e.g. 16895 / 16639 ≈ 25 %); per-line writes stop.
+- **Return to full frame:** full ramp set-up (X r00 1023 / r08 1024 / r01 232; Y r00 511 / r08 768 / r01 504), speed block (options 9 or range | 8, routing 8, slope, r0A, control 0x8402), chip 2 DAC1 110, chip 4 DAC4 0.
+- **External scan:** centring offsets → 2048; read then clear chip 3 options bit 3 (252 → 244). Off reverses it. Signal path: §1.1.
+- **Split scan / dual magnification:** X r08 = 512, r01 = 116 with X r00 = 1023 (full-frame start), chip 2 DAC1 = 1116; Y unchanged (768 lines). Line period 1.736 ms at speed 5. The two halves of the display are built by the IP board.
+- **Line averaging (N):** **chip 3 r0A = N − 1**: each Y position is scanned on N consecutive lines. Writing chip 3 r0A also **restarts the frame** (this is the "chip 3 r0A = 0" at the end of every speed / mode block).
+- **Frame averaging / frame integration:** only a frame restart (chip 3 r0A = 0); the averaging is in the IP frame store.
+- **Auto-stigmation (autofocus + autostig, several seconds):** small centred window (256 × 128 points, X r00 24831, Y r00 27391), speed-2 settings, range change, objective rewrite, then stigmator steps of ±1000–1500 counts; the rest of the algorithm was not captured. A replacement implements its own image-based autofocus / autostig.
+- Capture is fixed at 1024 × 768 by the IP frame store and software, not by the EO board (16-bit start / step / count registers).
+
+### 5.9 Focus wobble **[C]**
+Chip 1's ramp generator swings the objective fine value around the focus value `F` (chip 1 DAC1) with amplitude `A`:
+
+| chip 1 reg | Value |
+|---|---|
+| control | 0 (stop) first |
+| r00 | **F − A** |
+| r01 = r02 | step: **A** (fast) or **A/2** (slow) |
+| r03–r06 | 0 |
+| r07 | 1 |
+| r08 = r09 | ticks per step: **2** (fast) or **4** (slow) |
+| r0A | 1 |
+| routing | 1 |
+| control | **0x8063** (run) |
+
+- Written ~0.94 ms apart. Slow has ~4× the period of fast.
+- A scales with the amplitude setting and inversely with magnification: at 10,000× A = 5 counts per % (10 % → 50, 50 % → 250); at 86× A is clamped at 766 for every setting.
+- The software also switches to the reduced-area window while wobbling.
+- **Off:** chip 1 control = 0, chip 1 DAC1 = F, then full frame restored.
+- Changing magnification while wobbling re-sends the wobble with the new A.
+
+### 5.10 Freeze **[C]**
+Sent as the beam-position block (pairs A and B, §4):
+
+| Action | Pair A | Pair B | Effect |
+|---|---|---|---|
+| Freeze on command / on line end | 2047 → 3070 | 2047, then 1024 (~1.7 ms) | identical on the link; Y ramp continues to frame end, then parks at 511 |
+| Freeze on frame end | unchanged | unchanged | nothing immediate; freeze at the end of the frame |
+| Unfreeze | 2047 | 1024, then 2047 (~2–3 ms) | frame restart, Y ramp restarts |
+
+These look like 3-level control signals rather than analog settings **[I]**. **No beam blanking was found** on this link: the beam keeps scanning to the end of the frame in every freeze mode.
+
+### 5.11 Boot and start-up sequences **[C]**
+1. **Windows start ("waiting for LEO")** and **LEO-32 UI start** send the same reset burst (59 writes, 23 µs apart):
+   - routing 15 / options 32 / control 0 on chips 0 and 1;
+   - chip 2 / chip 3 r07, r0A, control and routing 0 (chip 3 routing 4);
+   - **chip 4**: r00 0, r01 1, r02 1, r07 0, r08 255, r09 255, r0A 0, control 0x8403;
+   - all DACs to defaults: chip 0 DAC0–3 = 0, DAC4–9 = 2048; chip 1 DAC0–1 = 0, DAC2–3 = 2048, DAC4–7 = 128, DAC8–9 / r1A / r1B = 0; chip 2 DAC0 0, DAC1–3 2048, DAC5–6 32768; chip 3 DAC0–1 2048, DAC2 0, DAC3 2048, DAC4–6 32768, DAC7–8 0.
+
+   Then the ramp set-up (chip 2 r08 1024, r02 62, r00 1023; chip 3 r08 768, r09 128, r02 84, r01 504, r00 385 or 511), a read of chip 2 control, and speed 5. **The coil weights stay at 32768**: a timed raster with zero deflection.
+2. **Login:** beam-position block (running values), the saved coil weights, then a series of lens read-modify-writes (chip 0 DAC0–3, chip 1 DAC0–1), each followed by a weight update, for several seconds.
 
 ## 6. Requirements for a replacement host
 
