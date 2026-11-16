@@ -423,7 +423,7 @@ const PARTS = [
 const cv = document.getElementById("col"), ctx = cv.getContext("2d");
 const sp = document.getElementById("spot"), sctx = sp.getContext("2d");
 let W = 500, H = 800, cx = 300, A = 20, LABW = 150;
-const R0 = 2e-6;
+const R0 = 10e-6;                 // radial scale is linear below ~10 µm, logarithmic above
 const SEG = [[-0.562, -0.505, 0.11, "lin"], [-0.505, -0.088, 0.39, "lin"], [-0.088, -0.012, 0.19, "lin"], [-0.012, 0.09, 0.31, "sqrt"]];
 const TOP = 26, BOT = 22;
 function Yz(z) {
