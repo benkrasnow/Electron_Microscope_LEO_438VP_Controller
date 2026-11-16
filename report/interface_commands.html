@@ -1,0 +1,456 @@
+<meta charset="utf-8">
+<title>438VP Interface Command Reference</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: single reading column of reference tables, sticky section bar with a certainty filter */
+:root {
+  --bg: #edf0f3;
+  --panel: #ffffff;
+  --ink: #17202a;
+  --muted: #5a6775;
+  --rule: #d6dce3;
+  --code-bg: #eef2f6;
+  --accent: #1764c8;
+  --conf: #1d8456;
+  --sw: #2f6db3;
+  --spec: #b98100;
+  --unk: #c2412d;
+  --display: "Archivo", "Helvetica Neue", Arial, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0e1318; --panel: #151c24; --ink: #e2e8ee; --muted: #93a0ae; --rule: #28323d; --code-bg: #1d2630;
+    --accent: #5db6ff; --conf: #4cc48b; --sw: #6fa8ec; --spec: #e3b23b; --unk: #f07a63; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0e1318; --panel: #151c24; --ink: #e2e8ee; --muted: #93a0ae; --rule: #28323d; --code-bg: #1d2630;
+  --accent: #5db6ff; --conf: #4cc48b; --sw: #6fa8ec; --spec: #e3b23b; --unk: #f07a63; color-scheme: dark;
+}
+body {
+  background: var(--bg); color: var(--ink); font-family: var(--display); font-size: 14px; line-height: 1.5;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 20px 40px;
+}
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--bg); }
+.wrap { max-width: 1120px; margin: 0 auto; display: grid; gap: 18px; }
+header { display: grid; gap: 8px; }
+h1 { font-size: 26px; margin: 0; letter-spacing: -0.01em; text-wrap: balance; }
+.lede { margin: 0; color: var(--muted); max-width: 78ch; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; color: var(--muted); align-items: center; }
+.bar {
+  position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--bg);
+  display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--rule);
+}
+.bar nav { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.bar a { color: var(--accent); text-decoration: none; font-weight: 500; }
+.bar a:hover { text-decoration: underline; }
+.bar .cnt { font-family: var(--mono); font-size: 11px; color: var(--unk); margin-left: 3px; }
+.bar .tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-left: auto; }
+.seg { display: inline-flex; border: 1px solid var(--rule); border-radius: 6px; overflow: hidden; }
+.seg button { font: inherit; font-size: 13px; color: var(--ink); background: var(--panel); border: 0; padding: 4px 10px; cursor: pointer; }
+.seg button + button { border-left: 1px solid var(--rule); }
+.seg button[aria-pressed=true] { background: var(--accent); color: var(--panel); }
+input[type=search] { font: inherit; font-size: 13px; color: var(--ink); background: var(--panel); border: 1px solid var(--rule); border-radius: 6px; padding: 4px 8px; width: 170px; }
+button:focus-visible, input:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+section.link { background: var(--panel); border: 1px solid var(--rule); border-radius: 10px; padding: 16px; display: grid; gap: 12px; min-width: 0; scroll-margin-top: 60px; }
+h2 { font-size: 20px; margin: 0; }
+h2 small { font-size: 13px; color: var(--muted); font-weight: 500; margin-left: 6px; }
+h3 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); margin: 6px 0 0; font-weight: 600; }
+p { margin: 0; max-width: 80ch; }
+.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 6px 18px; font-size: 13px; }
+.facts div { display: grid; gap: 1px; }
+.facts b { font-weight: 600; color: var(--muted); font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.05em; }
+.note { font-size: 13px; color: var(--muted); border-left: 3px solid var(--rule); padding-left: 10px; }
+.tw { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th { text-align: left; font-weight: 600; color: var(--muted); font-size: 12px; padding: 6px 8px; border-bottom: 1px solid var(--rule); white-space: nowrap; }
+td { padding: 6px 8px; border-top: 1px solid var(--rule); vertical-align: top; }
+td.n { font-family: var(--mono); font-size: 12px; text-align: right; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+code, .c { font-family: var(--mono); font-size: 12.5px; background: var(--code-bg); padding: 0 4px; border-radius: 3px; white-space: nowrap; }
+td.cmd code { font-weight: 500; }
+.wrapc code { white-space: normal; word-break: break-all; }
+.chip { display: inline-block; font-size: 10.5px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; padding: 0 5px; border-radius: 4px; border: 1px solid; white-space: nowrap; line-height: 1.6; vertical-align: 1px; }
+.chip.conf { color: var(--conf); border-color: var(--conf); }
+.chip.sw { color: var(--sw); border-color: var(--sw); }
+.chip.spec { color: var(--spec); border-color: var(--spec); }
+.chip.unk { color: var(--unk); border-color: var(--unk); }
+tr.unk td:first-child { box-shadow: inset 3px 0 0 var(--unk); }
+tr.spec td:first-child { box-shadow: inset 3px 0 0 var(--spec); }
+.sub { color: var(--muted); }
+#empty { color: var(--muted); }
+@media (max-width: 600px) { .bar .tools { margin-left: 0; } input[type=search] { width: 140px; } }
+</style>
+
+<div class="wrap">
+  <header>
+    <h1>438VP Interface Command Reference</h1>
+    <p class="lede">Every command and reply observed on the four links from LEO-32's side to the LEO 438VP's subsystems, and what each one means as far as we know. Counts are messages in our captures: 17 serial-logger runs (12 Nov 2026) and 258 decoded EO-fiber captures (12–15 Nov). Meanings come from the captures, the decompiled image-processor firmware and LEO-32, or are speculation, as marked.</p>
+    <div class="legend">
+      <span><span class="chip conf">Confirmed</span> meaning shown by capture behaviour</span>
+      <span><span class="chip sw">Software</span> named or explained by decompiled code</span>
+      <span><span class="chip spec">Speculation</span> our best guess</span>
+      <span><span class="chip unk">Unknown</span> seen, not understood</span>
+    </div>
+  </header>
+
+  <div class="bar">
+    <nav>
+      <a href="#stgvac">Stage / vacuum</a>
+      <a href="#eht">EHT</a>
+      <a href="#vp">VP controller</a>
+      <a href="#eo">EO / scan</a>
+    </nav>
+    <div class="tools">
+      <span class="seg" id="filt" role="group" aria-label="Filter rows">
+        <button type="button" data-f="all" aria-pressed="true">All rows</button><button type="button" data-f="open">Unknown + speculation</button>
+      </span>
+      <input id="q" type="search" placeholder="Find command…" aria-label="Find a command">
+    </div>
+  </div>
+  <p id="empty" hidden>No rows match.</p>
+
+  <!-- =========================================================== STAGE / VACUUM -->
+  <section class="link" id="stgvac">
+    <h2>Stage / vacuum controller <small>"STGVAC", IP board UART B</small></h2>
+    <div class="facts">
+      <div><b>Link</b>Fiber, 9600 8N1, TTL idle high</div>
+      <div><b>Command</b><span><code>.GC [args]</code> + CR LF</span></div>
+      <div><b>Reply</b><span><code>=SS [fields]</code> + CR LF</span></div>
+      <div><b>Traffic</b>One command in flight; <code>.VT</code> and <code>.SD</code> polled ~1.2 s (<code>.SD</code> 150 ms while moving)</div>
+    </div>
+
+    <h3>Reply status codes</h3>
+    <div class="tw"><table>
+      <thead><tr><th>Code</th><th>Meaning</th><th>Status</th></tr></thead>
+      <tbody>
+        <tr class="conf"><td class="cmd"><code>=00</code></td><td>Accepted, nothing pending.</td><td><span class="chip conf">Confirmed</span></td></tr>
+        <tr class="conf"><td class="cmd"><code>=20</code></td><td>Accepted, vacuum event pending. The host fetches it with <code>.VS</code> within 50 ms. Can come back on any command (e.g. <code>.CF N</code>).</td><td><span class="chip conf">Confirmed</span></td></tr>
+        <tr class="conf"><td class="cmd"><code>=40</code></td><td>Accepted, stage event pending (limit switch). The host fetches it with <code>.SP</code>, 3–4× per second while it persists.</td><td><span class="chip conf">Confirmed</span></td></tr>
+      </tbody>
+    </table></div>
+
+    <h3>Commands</h3>
+    <div class="tw"><table>
+      <thead><tr><th>Command</th><th>Arguments seen</th><th>Reply seen</th><th>Meaning</th><th>Status</th><th>Seen</th></tr></thead>
+      <tbody>
+        <tr class="conf"><td class="cmd"><code>.VT</code></td><td>—</td><td class="wrapc"><code>=00 NCP 0 N N N &lt;state&gt; &lt;gauge&gt; N N</code></td><td>Vacuum status poll. <code>&lt;state&gt;</code> is the pump-down state machine (table below); <code>&lt;gauge&gt;</code> is the Penning raw count, P<sub>Torr</sub> = 1 / (60 × raw<sup>0.9</sup>).</td><td><span class="chip conf">Confirmed</span></td><td class="n">6136</td></tr>
+        <tr class="unk"><td class="cmd"><code>.VT</code> fields</td><td>—</td><td><code>NCP 0 N N N</code> … <code>N N</code></td><td>Constant in every reply. Speculation: option or flag fields, with <code>NCP</code> meaning "no column pumping".</td><td><span class="chip unk">Unknown</span></td><td class="n"></td></tr>
+        <tr class="conf"><td class="cmd"><code>.SD</code></td><td>—</td><td class="wrapc"><code>=00 X &lt;pos&gt; S I Y … R &lt;pos&gt; S I␠</code></td><td>Stage status poll: position in counts (2<sup>23</sup> = mechanical zero) for X Y Z T R, then <code>S</code>topped / <code>M</code>oving, then <code>U</code>ninitialised / <code>I</code>nitialised. Ends with a space before CR LF. Positions can be 0 or negative before homing.</td><td><span class="chip conf">Confirmed</span></td><td class="n">5466</td></tr>
+        <tr class="conf"><td class="cmd"><code>.VS</code></td><td>—</td><td><code>=00 0F 02 00 00 00 00 00 00</code></td><td>Vacuum event detail, 8 hex bytes (table below). Sent at start-up and after every <code>=20</code>.</td><td><span class="chip conf">Confirmed</span></td><td class="n">17</td></tr>
+        <tr class="spec"><td class="cmd"><code>.SP</code></td><td>—</td><td><code>=40 00 00 00 02 00 00</code><br><code>=00 00 00 00 00 00 00</code></td><td>Stage event detail, 6 hex bytes. <code>02</code> in byte 4 appeared whenever Z sat on a limit switch. Speculation: byte 1 is a summary and bytes 2–6 are X Y Z T R, with bit 0x02 = limit switch.</td><td><span class="chip conf">Confirmed</span> <span class="chip spec">Speculation</span></td><td class="n">204</td></tr>
+        <tr class="unk"><td class="cmd"><code>.SP</code></td><td>—</td><td><code>=40 00 00 00 00 00 00</code></td><td>Seen once: a stage event flagged with no bits set. Possibly the moment the switch released.</td><td><span class="chip unk">Unknown</span></td><td class="n">1</td></tr>
+        <tr class="conf"><td class="cmd"><code>.VL</code></td><td><code>P</code>, <code>V</code></td><td><code>=00</code></td><td>Start pump-down (<code>P</code>) or vent (<code>V</code>).</td><td><span class="chip conf">Confirmed</span></td><td class="n">6</td></tr>
+        <tr class="conf"><td class="cmd"><code>.VX</code></td><td><code>80</code>…<code>86</code></td><td><code>=00 56</code>, <code>=00 30</code>, …</td><td>Read comms-CPU register; registers 80–86 hold its firmware string, one ASCII byte each: <code>V01.01␠</code>.</td><td><span class="chip conf">Confirmed</span></td><td class="n">14</td></tr>
+        <tr class="conf"><td class="cmd"><code>.VV</code></td><td><code>80</code>…<code>86</code></td><td><code>=00 56</code>, …</td><td>Read vacuum-CPU register; firmware string <code>V02.00␠</code>.</td><td><span class="chip conf">Confirmed</span></td><td class="n">14</td></tr>
+        <tr class="unk"><td class="cmd"><code>.VV</code></td><td><code>66</code></td><td><code>=00 FD</code></td><td>Vacuum board check (<code>_check_vac_board</code> in the firmware). What <code>FD</code> encodes is unknown.</td><td><span class="chip sw">Software</span> <span class="chip unk">Unknown</span></td><td class="n">2</td></tr>
+        <tr class="unk"><td class="cmd"><code>.VX</code> / <code>.VW</code></td><td><code>61</code> / <code>61 CC</code>, <code>61 C8</code></td><td><code>=00 C8</code> / <code>=00</code></td><td>Read, then write <code>CC</code> and <code>C8</code> to register 61, which the firmware calls SCM (specimen current meter) calibration. Why it writes two values is unknown. No SCM is fitted.</td><td><span class="chip sw">Software</span> <span class="chip unk">Unknown</span></td><td class="n">6</td></tr>
+        <tr class="spec"><td class="cmd"><code>.VY</code></td><td>—</td><td><code>=00 OK OK</code></td><td>Comms PSU check (software name). Speculation: one <code>OK</code> per supply rail.</td><td><span class="chip sw">Software</span> <span class="chip spec">Speculation</span></td><td class="n">2</td></tr>
+        <tr class="conf"><td class="cmd"><code>.CA</code> <code>.CB</code> <code>.CD</code> <code>.CE</code> <code>.CG</code></td><td><code>N</code></td><td><code>=00</code></td><td>Option not fitted: airlock, viewing window, tilt-0, column pumping, WDX.</td><td><span class="chip sw">Software</span></td><td class="n">10</td></tr>
+        <tr class="conf"><td class="cmd"><code>.CF</code></td><td><code>N</code></td><td><code>=20</code></td><td>EDX not fitted. Clears the <code>02</code> EDX error in <code>.VS</code> byte 2, hence the <code>=20</code>.</td><td><span class="chip conf">Confirmed</span></td><td class="n">2</td></tr>
+        <tr class="spec"><td class="cmd"><code>.VP</code></td><td><code>C</code></td><td><code>=00</code></td><td>Speculation: column isolation valve "closed" (not used on this column).</td><td><span class="chip spec">Speculation</span></td><td class="n">2</td></tr>
+        <tr class="conf"><td class="cmd"><code>.QA</code> / <code>.QC</code></td><td><code>1 N</code>…<code>4 N</code> / <code>H</code></td><td><code>=00</code></td><td>4-quadrant BSD: quadrants 1–4 off; gain high.</td><td><span class="chip sw">Software</span></td><td class="n">10</td></tr>
+        <tr class="conf"><td class="cmd"><code>.TA</code> <code>.TC</code></td><td><code>302</code></td><td><code>=00</code></td><td>Interlock thresholds in Penning counts (302 ≈ 9.8e-5 Torr): scintillator, PM.</td><td><span class="chip sw">Software</span></td><td class="n">4</td></tr>
+        <tr class="spec"><td class="cmd"><code>.TB</code> <code>.TE</code></td><td><code>302 50</code></td><td><code>=00</code></td><td>Accelerating-voltage and filament thresholds. The second value (50 ≈ 4.9e-4 Torr) is probably the re-inhibit level (hysteresis): after a VP return the gauge read worse than 302 and the system stayed ready.</td><td><span class="chip sw">Software</span> <span class="chip spec">Speculation</span></td><td class="n">4</td></tr>
+        <tr class="conf"><td class="cmd"><code>.TD</code> / <code>.TH</code></td><td><code>8210 50</code> / <code>50</code></td><td><code>=00</code></td><td>Ion-pump threshold (no ion pump; default value) / EDX threshold.</td><td><span class="chip sw">Software</span></td><td class="n">4</td></tr>
+        <tr class="conf"><td class="cmd"><code>.SL</code></td><td><code>X 0 Y 1 Z 2 T 3 R 4</code></td><td><code>=00</code></td><td>Axis-to-motor map.</td><td><span class="chip sw">Software</span></td><td class="n">2</td></tr>
+        <tr class="unk"><td class="cmd"><code>.SC</code></td><td><code>100 200 30</code> × 5 axes</td><td><code>=00</code></td><td>Ramp (acceleration) parameters per axis. Units and the roles of the three values are unknown.</td><td><span class="chip sw">Software</span> <span class="chip unk">Unknown</span></td><td class="n">2</td></tr>
+        <tr class="unk"><td class="cmd"><code>.SB</code></td><td class="wrapc"><code>1500 1500 3000 2000 3000</code>, <code>… 4000</code>, <code>… 2500</code>, <code>1500 1500 2100 1300 4000</code>, <code>1500 100 3000 2000 4000</code></td><td><code>=00</code></td><td>Cruise speed per axis, changed before some moves and restored after. Units unknown. The slow-Y variant (<code>1500 100 …</code>) appeared once; what triggered it isn't known.</td><td><span class="chip sw">Software</span> <span class="chip unk">Unknown</span></td><td class="n">23</td></tr>
+        <tr class="conf"><td class="cmd"><code>.SO</code> / <code>.SQ</code> / <code>.SJ</code></td><td>5 counts each</td><td><code>=00</code></td><td>Hardware lower limits / user lower limits / user upper limits. <code>.SQ</code>/<code>.SJ</code> re-sent on every vacuum change; X/Y restricted to 35–65 mm at air.</td><td><span class="chip conf">Confirmed</span></td><td class="n">60</td></tr>
+        <tr class="conf"><td class="cmd"><code>.SV</code></td><td><code>3926 3926 495 2840910 3787880</code></td><td><code>=00</code></td><td>Step size per count, in 1/32 nm (X Y Z) and 1/32 n° (T R).</td><td><span class="chip conf">Confirmed</span></td><td class="n">2</td></tr>
+        <tr class="spec"><td class="cmd"><code>.SY</code></td><td>—</td><td><code>=00 H 0001 F 0001␠</code></td><td>Stage version. Speculation: hardware 1, firmware 1.</td><td><span class="chip spec">Speculation</span></td><td class="n">2</td></tr>
+        <tr class="unk"><td class="cmd"><code>.SN</code></td><td><code>a 80</code>…<code>a 86</code>, a = 0–4</td><td><code>=00 00</code> (always)</td><td>Read axis register (software). Registers 80–86 should hold a firmware string, but every read returned 0.</td><td><span class="chip sw">Software</span> <span class="chip unk">Unknown</span></td><td class="n">70</td></tr>
+        <tr class="conf"><td class="cmd"><code>.SS</code></td><td>—</td><td><code>=00</code></td><td>Stage PSU check.</td><td><span class="chip sw">Software</span></td><td class="n">2</td></tr>
+        <tr class="conf"><td class="cmd"><code>.SE</code></td><td><code>0 0 1 0 0</code> etc.</td><td><code>=00</code></td><td>Home the flagged axes. Order used: Z, T, Y, X; R is never homed.</td><td><span class="chip conf">Confirmed</span></td><td class="n">8</td></tr>
+        <tr class="conf"><td class="cmd"><code>.SA</code></td><td><code>7985269 7883410 7292522 8377344 8388608</code></td><td><code>=00</code></td><td>Set the position registers after homing (X 0.5, Y 0.5, Z 0.52 mm, T −1°, R 0°).</td><td><span class="chip conf">Confirmed</span></td><td class="n">2</td></tr>
+        <tr class="conf"><td class="cmd"><code>.SF</code></td><td>5 absolute counts</td><td><code>=00</code></td><td>Go to position; axes that shouldn't move are sent at their present position.</td><td><span class="chip conf">Confirmed</span></td><td class="n">16</td></tr>
+        <tr class="conf"><td class="cmd"><code>.SK</code></td><td>—</td><td><code>=00</code></td><td>Stop all motion (operator stop, host shutdown).</td><td><span class="chip conf">Confirmed</span></td><td class="n">3</td></tr>
+        <tr class="unk"><td class="cmd">lone <code>.</code></td><td>—</td><td>none</td><td>A bare dot with no command letters, seen twice. Probably start-up or line noise.</td><td><span class="chip unk">Unknown</span></td><td class="n">2</td></tr>
+        <tr class="conf"><td class="cmd"><code>0xFF</code> byte</td><td>—</td><td>—</td><td>Appears on the host's transmit line when the IP board powers down.</td><td><span class="chip conf">Confirmed</span></td><td class="n">1</td></tr>
+      </tbody>
+    </table></div>
+
+    <h3>Vacuum states in <code>.VT</code></h3>
+    <div class="tw"><table>
+      <thead><tr><th>State</th><th>Meaning</th><th>Status</th><th>Seen</th></tr></thead>
+      <tbody>
+        <tr class="conf"><td class="cmd"><code>NSP</code></td><td>Not pumped: at air or vented. Gauge 0 or stale.</td><td><span class="chip conf">Confirmed</span></td><td class="n">578</td></tr>
+        <tr class="conf"><td class="cmd"><code>WTUS</code></td><td>Waiting for turbo speed (pump-down started).</td><td><span class="chip conf">Confirmed</span></td><td class="n">276</td></tr>
+        <tr class="conf"><td class="cmd"><code>WP</code></td><td>Waiting for the Penning gauge to strike.</td><td><span class="chip conf">Confirmed</span></td><td class="n">41</td></tr>
+        <tr class="conf"><td class="cmd"><code>SP</code></td><td>System pumped, gauge reading, not yet ready.</td><td><span class="chip conf">Confirmed</span></td><td class="n">1857</td></tr>
+        <tr class="conf"><td class="cmd"><code>SPVR</code></td><td>System pumped, vacuum ready: inhibits released, beam allowed.</td><td><span class="chip conf">Confirmed</span></td><td class="n">3354</td></tr>
+        <tr class="conf"><td class="cmd"><code>SPE</code></td><td>System pumped, Penning gauge error (gauge field is garbage, e.g. 879384).</td><td><span class="chip conf">Confirmed</span></td><td class="n">2</td></tr>
+        <tr class="conf"><td class="cmd"><code>WVT</code></td><td>Vent in progress (~17 s to <code>NSP</code>).</td><td><span class="chip conf">Confirmed</span></td><td class="n">26</td></tr>
+      </tbody>
+    </table></div>
+
+    <h3><code>.VS</code> bytes</h3>
+    <div class="tw"><table>
+      <thead><tr><th>Byte</th><th>Values seen</th><th>Meaning</th><th>Status</th></tr></thead>
+      <tbody>
+        <tr class="spec"><td class="cmd">1</td><td><code>0F</code> <code>07</code> <code>00</code></td><td>Interlock relays, set bit = inhibit active. Bit 3 releases first (gauge ≈ 257, the first audible click), bits 0–2 at vacuum ready (second click). Assumed names, in LEO-32's string order: bit 0 EHT, bit 1 accelerating voltage, bit 2 PM, bit 3 scintillator. The timing is confirmed; the assignment of names to bits is speculation.</td><td><span class="chip conf">Confirmed</span> <span class="chip spec">Speculation</span></td></tr>
+        <tr class="conf"><td class="cmd">2</td><td><code>02</code> → <code>00</code></td><td>EDX errors; <code>02</code> at power-up until <code>.CF N</code>.</td><td><span class="chip conf">Confirmed</span></td></tr>
+        <tr class="conf"><td class="cmd">3</td><td><code>01</code></td><td>System errors; <code>01</code> = Penning gauge failure (with <code>SPE</code>).</td><td><span class="chip conf">Confirmed</span></td></tr>
+        <tr class="sw"><td class="cmd">4–8</td><td><code>00</code> only</td><td>Gun, column, WDX and airlock errors; byte 8 unused (names from LEO-32). Never non-zero.</td><td><span class="chip sw">Software</span></td></tr>
+      </tbody>
+    </table></div>
+    <p class="note">In the firmware but never seen on the wire: <code>.VO</code> <code>.VB</code> <code>.VI</code> <code>.VU</code> (other valves, register write), <code>.QB</code> <code>.QD</code> <code>.QE</code> (BSD / SCM), <code>.SH</code> <code>.SI</code> (relative and speed moves), <code>.SM</code> (axis register write), <code>.SR</code> (touch alarm off), <code>.SW</code> (joystick pixel size), <code>.SZ</code>.</p>
+  </section>
+
+  <!-- =========================================================== EHT -->
+  <section class="link" id="eht">
+    <h2>EHT / gun supply <small>unit "M08", IP board UART A</small></h2>
+    <div class="facts">
+      <div><b>Link</b>Fiber, 9600 8N1, TTL idle high</div>
+      <div><b>Command</b><span><code>.L&lt;hex&gt;</code> or <code>?L</code> + CR only</span></div>
+      <div><b>Reply</b><span><code>=RR[data]</code> + CR LF, within ~1–7 ms</span></div>
+      <div><b>Traffic</b><code>?S</code> every 4.5 s; ramps step every 0.466 s</div>
+    </div>
+
+    <h3>Reply codes</h3>
+    <div class="tw"><table>
+      <thead><tr><th>Code</th><th>Meaning</th><th>Status</th><th>Seen</th></tr></thead>
+      <tbody>
+        <tr class="conf"><td class="cmd"><code>=00</code></td><td>Accepted, no fault.</td><td><span class="chip conf">Confirmed</span></td><td class="n">1138</td></tr>
+        <tr class="conf"><td class="cmd"><code>=20</code></td><td>Accepted, but a fault or inhibit is active. Every reply carries it until the vacuum interlock releases.</td><td><span class="chip conf">Confirmed</span></td><td class="n">238</td></tr>
+        <tr class="conf"><td class="cmd"><code>=24</code></td><td>Refused: emission setpoint <code>.BFA0</code> while the vacuum interlock was active. LEO-32 retried 10×.</td><td><span class="chip conf">Confirmed</span></td><td class="n">10</td></tr>
+      </tbody>
+    </table></div>
+    <p class="note">LEO-32 also knows reply errors 474 invalid parameter, 475 range error, 476 internal fault, 477 comms timeout and 478 unknown command. Which <code>RR</code> codes map to them hasn't been seen.</p>
+
+    <h3>Commands</h3>
+    <div class="tw"><table>
+      <thead><tr><th>Command</th><th>Arguments seen</th><th>Reply seen</th><th>Meaning</th><th>Status</th><th>Seen</th></tr></thead>
+      <tbody>
+        <tr class="conf"><td class="cmd"><code>?S</code></td><td>—</td><td><code>=0040</code> <code>=2058</code> <code>=2059</code> <code>=2048</code> <code>=0041</code></td><td>Status poll; the last two hex digits are the status byte (table below).</td><td><span class="chip conf">Confirmed</span></td><td class="n">722</td></tr>
+        <tr class="conf"><td class="cmd"><code>?H</code></td><td>—</td><td><code>=20M08</code></td><td>Hardware ID: <code>M08</code>.</td><td><span class="chip conf">Confirmed</span></td><td class="n">1</td></tr>
+        <tr class="conf"><td class="cmd"><code>.R</code></td><td>—</td><td><code>=20</code> / <code>=00</code></td><td>Reset: clears latched faults (spurious reset, trip); status bit 0x01 acknowledges for one poll.</td><td><span class="chip conf">Confirmed</span></td><td class="n">76</td></tr>
+        <tr class="conf"><td class="cmd"><code>.O</code></td><td><code>0407</code> <code>0C07</code> <code>0D07</code> <code>0F07</code> <code>0301</code> <code>0201</code> <code>0001</code></td><td><code>=00</code> / <code>=20</code></td><td>Supply on/off word (bits below). <code>0F07</code> = beam on, <code>0C07</code> = ready, beam off, <code>0407</code> = scintillator off while inhibited, <code>0001</code> = all off.</td><td><span class="chip conf">Confirmed</span></td><td class="n">41</td></tr>
+        <tr class="conf"><td class="cmd"><code>.E</code></td><td>28 values, <code>008</code>…<code>BB6</code></td><td><code>=00</code></td><td>Accelerating voltage, <code>round(kV × 100) − 2</code> (≈10 V per count). Ramped 1 kV per 0.466 s above 20 kV.</td><td><span class="chip conf">Confirmed</span></td><td class="n">42</td></tr>
+        <tr class="conf"><td class="cmd"><code>.F</code></td><td>48 values, <code>01C</code>…<code>994</code></td><td><code>=00</code></td><td>Filament current, mA − 16 (<code>994</code> = 2.468 A). Ramped up in 147 mA then 39 mA steps, down in 147 mA steps.</td><td><span class="chip conf">Confirmed</span></td><td class="n">234</td></tr>
+        <tr class="conf"><td class="cmd"><code>.B</code></td><td><code>FA0</code> <code>EA6</code> <code>DAC</code> <code>000</code></td><td><code>=00</code> / <code>=24</code></td><td>Emission current setpoint, µA × 10 (400 / 375 / 350 µA / off). Sent as <code>000</code> before EHT off.</td><td><span class="chip conf">Confirmed</span></td><td class="n">26</td></tr>
+        <tr class="conf"><td class="cmd"><code>.C</code></td><td>43 values, e.g. <code>DDC</code> <code>9F4</code> <code>800</code></td><td><code>=00</code></td><td>SE collector bias, 2048 + 5 × V (+300 V = <code>DDC</code>). The slider sends intermediate steps.</td><td><span class="chip conf">Confirmed</span></td><td class="n">83</td></tr>
+        <tr class="spec"><td class="cmd"><code>.1</code></td><td>89 values, <code>190</code>…<code>EB0</code></td><td><code>=00</code></td><td>Photomultiplier HV, detector channel 1 (moved by the brightness control). 12-bit; the volts per count are unknown.</td><td><span class="chip conf">Confirmed</span> <span class="chip unk">Unknown</span></td><td class="n">170</td></tr>
+        <tr class="spec"><td class="cmd"><code>.2</code> <code>.3</code></td><td><code>190</code></td><td><code>=00</code></td><td>PM HV channels 2 and 3, sent only in the settings restore. Speculation: unused here, because the SE/VPSE switchbox routes the active PM to channel 1.</td><td><span class="chip spec">Speculation</span></td><td class="n">2</td></tr>
+        <tr class="spec"><td class="cmd"><code>.T</code></td><td><code>1</code></td><td><code>=00</code> / <code>=20</code></td><td>Filament type; 1 = tungsten here (LEO-32 sends type index + 1). Speculation: the same index reached LEO-32's column model, where table 1 is LaB6.</td><td><span class="chip sw">Software</span> <span class="chip spec">Speculation</span></td><td class="n">2</td></tr>
+        <tr class="spec"><td class="cmd"><code>.A</code></td><td><code>1</code></td><td><code>=00</code> / <code>=20</code></td><td>Anode type. Speculation: 1 = standard anode (as opposed to the low-kV spacer).</td><td><span class="chip sw">Software</span> <span class="chip spec">Speculation</span></td><td class="n">2</td></tr>
+      </tbody>
+    </table></div>
+
+    <h3><code>.O</code> supply word bits</h3>
+    <div class="tw"><table>
+      <thead><tr><th>Bit</th><th>Meaning</th><th>Status</th></tr></thead>
+      <tbody>
+        <tr class="spec"><td class="cmd"><code>0x0001</code></td><td>Always set, even in the all-off word. Speculation: logic or standby supply.</td><td><span class="chip spec">Speculation</span></td></tr>
+        <tr class="unk"><td class="cmd"><code>0x0002</code> <code>0x0004</code></td><td>Switch together with <code>0x0400</code>; on in every non-shutdown state. Speculation: detector or collector supplies. Individually unknown.</td><td><span class="chip unk">Unknown</span></td></tr>
+        <tr class="conf"><td class="cmd"><code>0x0100</code></td><td>EHT (accelerating voltage) on.</td><td><span class="chip conf">Confirmed</span></td></tr>
+        <tr class="conf"><td class="cmd"><code>0x0200</code></td><td>Filament supply on.</td><td><span class="chip conf">Confirmed</span></td></tr>
+        <tr class="unk"><td class="cmd"><code>0x0400</code></td><td>Switches with <code>0x0002</code>/<code>0x0004</code>. Speculation: PM supply.</td><td><span class="chip unk">Unknown</span></td></tr>
+        <tr class="conf"><td class="cmd"><code>0x0800</code></td><td>Scintillator HV. Off while the vacuum interlock is active; the firmware forces it off in VP.</td><td><span class="chip conf">Confirmed</span> <span class="chip sw">Software</span></td></tr>
+      </tbody>
+    </table></div>
+
+    <h3>Status byte (from <code>?S</code>)</h3>
+    <div class="tw"><table>
+      <thead><tr><th>Bit</th><th>Meaning</th><th>Status</th></tr></thead>
+      <tbody>
+        <tr class="conf"><td class="cmd"><code>0x40</code></td><td>Unit present / OK.</td><td><span class="chip conf">Confirmed</span></td></tr>
+        <tr class="conf"><td class="cmd"><code>0x10</code></td><td>Inhibited by the vacuum system (hardware interlock line).</td><td><span class="chip conf">Confirmed</span></td></tr>
+        <tr class="conf"><td class="cmd"><code>0x08</code></td><td>Spurious reset: the set restarted. Latched until <code>.R</code>.</td><td><span class="chip conf">Confirmed</span></td></tr>
+        <tr class="spec"><td class="cmd"><code>0x04</code></td><td>Filament blown (from the order of the firmware's fault fields; never seen set).</td><td><span class="chip sw">Software</span> <span class="chip spec">Speculation</span></td></tr>
+        <tr class="spec"><td class="cmd"><code>0x02</code></td><td>EHT tripped, arc or over-current (same basis; never seen set).</td><td><span class="chip sw">Software</span> <span class="chip spec">Speculation</span></td></tr>
+        <tr class="conf"><td class="cmd"><code>0x01</code></td><td>Reset acknowledged, for one poll after <code>.R</code>.</td><td><span class="chip conf">Confirmed</span></td></tr>
+        <tr class="unk"><td class="cmd"><code>0x20</code> <code>0x80</code></td><td>Masked off by the firmware (mask 0x5F); never seen set.</td><td><span class="chip unk">Unknown</span></td></tr>
+      </tbody>
+    </table></div>
+    <p class="note">In the firmware but never seen on the wire: a read-back query (<code>eht_readback</code>, <code>toggle_readback</code> in <code>g100.440</code>), so whether the set can report measured kV or emission is open; field-emission-gun commands (extractor, suppressor, gun lens), whose letters are unknown.</p>
+  </section>
+
+  <!-- =========================================================== VP -->
+  <section class="link" id="vp">
+    <h2>VP controller <small>"Interface HP", PC COM2</small></h2>
+    <p class="note">This link isn't driven by the image-processor board. The Win98 PC runs <code>hpapp32</code>, which talks to the VP board over RS-232 on COM2. It's included here because the control box will take it over too.</p>
+    <div class="facts">
+      <div><b>Link</b>RS-232, 9600 8N1, TXD/RXD only</div>
+      <div><b>Command</b><span><code>CC a,b,…</code> + CR LF</span></div>
+      <div><b>Reply</b><span><code>[data]HP&gt;</code> CR, then CR LF</span></div>
+      <div><b>Traffic</b><code>GP</code> every 4.0 s; controller watchdog 360 s</div>
+    </div>
+
+    <h3>Commands</h3>
+    <div class="tw"><table>
+      <thead><tr><th>Command</th><th>Arguments seen</th><th>Reply seen</th><th>Meaning</th><th>Status</th><th>Seen</th></tr></thead>
+      <tbody>
+        <tr class="conf"><td class="cmd"><code>GP</code></td><td>—</td><td><code>1034,9,9,0,2,0HP&gt;</code></td><td>Status poll: chamber Pirani counts, state, requested state, isolation valve V8, VP valve V14, error (tables below).</td><td><span class="chip conf">Confirmed</span></td><td class="n">1193</td></tr>
+        <tr class="conf"><td class="cmd"><code>TO</code></td><td><code>2</code> <code>3</code> <code>7</code> <code>10</code></td><td><code>HP&gt;</code></td><td>Go to state: 2 at air (after a vent), 3 normal high vacuum (after pump-down, and to leave state 4), 7 enter VP, 10 leave VP.</td><td><span class="chip conf">Confirmed</span></td><td class="n">13</td></tr>
+        <tr class="conf"><td class="cmd"><code>TO</code></td><td><code>11</code></td><td><code>255HP&gt;</code></td><td>Rejected: state 11 is entered by the controller itself. <code>255</code> is the rejection reply.</td><td><span class="chip conf">Confirmed</span></td><td class="n">1</td></tr>
+        <tr class="conf"><td class="cmd"><code>HP</code> <code>c</code></td><td>63 sets, e.g. <code>1005,1040,1309</code> (20 Pa)</td><td><code>HP&gt;</code></td><td>Chamber pressure target. The third value is the setpoint: (Pirani counts × 1.094 + 190), with a small correction above 250 Pa.</td><td><span class="chip conf">Confirmed</span></td><td class="n">80</td></tr>
+        <tr class="spec"><td class="cmd"><code>HP</code> <code>a,b</code></td><td>e.g. <code>1005,1040</code></td><td>—</td><td>The first two values move with the target, ~35 counts apart. Speculation: lower and upper edges of the regulation band. The formula LEO-32 uses for them is unknown; <code>HP 0,10000,c</code> also works.</td><td><span class="chip spec">Speculation</span></td><td class="n"></td></tr>
+        <tr class="conf"><td class="cmd"><code>MC</code></td><td><code>818,900</code>, <code>100,900</code>, …</td><td><code>HP&gt;</code></td><td>Crossover thresholds in gauge counts. <code>up</code>: entering VP, wait for gauge &gt; up (0.8 × target counts, or 100 for ≤ 10 Pa). <code>down</code>: leaving VP, wait for gauge &lt; 900 (≈ 10 Pa).</td><td><span class="chip conf">Confirmed</span></td><td class="n">80</td></tr>
+        <tr class="conf"><td class="cmd"><code>ST</code></td><td><code>1,360</code> <code>2,10</code> <code>3,90</code> <code>4,240</code> <code>5,5</code></td><td><code>HP&gt;</code></td><td>Timeouts in seconds: 1 comms watchdog, 2 gas-admit (state 7), 3 pump-out (state 10), 4 reach-target (state 8), 5 gun enable.</td><td><span class="chip conf">Confirmed</span> <span class="chip sw">Software</span></td><td class="n">5</td></tr>
+        <tr class="conf"><td class="cmd"><code>RE</code></td><td><code>0</code></td><td><code>HP&gt;</code></td><td>Reset / clear errors; first command at start-up.</td><td><span class="chip conf">Confirmed</span></td><td class="n">1</td></tr>
+        <tr class="spec"><td class="cmd">(power-up)</td><td>—</td><td><code>Interface HP OKHP&gt;</code> then <code>100HP&gt;</code></td><td>Sent unprompted when the VP board powers on, after a few garbage bytes. Speculation: <code>100</code> is firmware version 1.00.</td><td><span class="chip conf">Confirmed</span> <span class="chip spec">Speculation</span></td><td class="n">1</td></tr>
+        <tr class="unk"><td class="cmd">garbage</td><td>—</td><td><code>&lt;FF&gt;&lt;FF&gt;…</code>, <code>&lt;80&gt;&lt;00&gt;&lt;C0&gt;…</code></td><td>Bytes while the board's UART settles at power-up or when the cable is pulled. No meaning.</td><td><span class="chip unk">Unknown</span></td><td class="n">8</td></tr>
+      </tbody>
+    </table></div>
+
+    <h3><code>GP</code> states seen (state, requested, V8, V14, error)</h3>
+    <div class="tw"><table>
+      <thead><tr><th>Reply fields</th><th>Meaning</th><th>Status</th><th>Seen</th></tr></thead>
+      <tbody>
+        <tr class="conf"><td class="cmd"><code>0,0,2,0,0</code></td><td>POWER_UP: after power-on or the comms watchdog. V8 open, V14 closed (high-vacuum safe).</td><td><span class="chip conf">Confirmed</span></td><td class="n">48</td></tr>
+        <tr class="conf"><td class="cmd"><code>2,2,2,0,0</code></td><td>AT_AIR_LP: at air, normal mode.</td><td><span class="chip conf">Confirmed</span></td><td class="n">44</td></tr>
+        <tr class="conf"><td class="cmd"><code>3,3,2,0,0</code></td><td>PUMPING_LP: normal high-vacuum operation.</td><td><span class="chip conf">Confirmed</span></td><td class="n">515</td></tr>
+        <tr class="conf"><td class="cmd"><code>3,7,1,0,0</code></td><td>Entering VP: V8 closing.</td><td><span class="chip conf">Confirmed</span></td><td class="n">1</td></tr>
+        <tr class="conf"><td class="cmd"><code>7,7,0,0,0</code> / <code>7,8,0,0,0</code></td><td>WAIT_ABOVE_MCP: admitting gas until gauge &gt; <code>MC up</code>.</td><td><span class="chip conf">Confirmed</span></td><td class="n">2</td></tr>
+        <tr class="conf"><td class="cmd"><code>8,8,0,2,0</code></td><td>GOING_TO_HP: V14 open, regulating towards the target.</td><td><span class="chip conf">Confirmed</span></td><td class="n">110</td></tr>
+        <tr class="conf"><td class="cmd"><code>9,9,0,2,0</code></td><td>AT_HP: in VP, regulated within band.</td><td><span class="chip conf">Confirmed</span></td><td class="n">81</td></tr>
+        <tr class="conf"><td class="cmd"><code>10,10,0,2,0</code></td><td>WAIT_LESS_MCP: pumping the chamber out through V14.</td><td><span class="chip conf">Confirmed</span></td><td class="n">10</td></tr>
+        <tr class="conf"><td class="cmd"><code>10,11,0,2,0</code> → <code>10,11,0,0,0</code> → <code>10,11,3,0,0</code></td><td>Below <code>MC down</code>: V14 closes, then V8 opening (3).</td><td><span class="chip conf">Confirmed</span></td><td class="n">3</td></tr>
+        <tr class="conf"><td class="cmd"><code>11,11,2,0,0</code></td><td>GUN_ENABLE_DELAY: V8 open, ~8 s settling.</td><td><span class="chip conf">Confirmed</span></td><td class="n">3</td></tr>
+        <tr class="conf"><td class="cmd"><code>4,4,2,0,0</code></td><td>GUN_ENABLE_OK: back from VP; host sends <code>TO 3</code>.</td><td><span class="chip conf">Confirmed</span></td><td class="n">53</td></tr>
+        <tr class="unk"><td class="cmd">error field</td><td>Always 0. The software has texts for valve, MCP, target and comms timeouts, reset and "reversing" errors, but their numeric codes have never been seen.</td><td><span class="chip unk">Unknown</span></td><td class="n"></td></tr>
+      </tbody>
+    </table></div>
+    <p class="note">In <code>hpapp.exe</code> but never seen on the wire: <code>RE 1</code> (reset to POWER_UP), <code>GM</code> (used by the abort routine; probably "get mode"; reply unknown), <code>TO 1</code>, <code>TO 5</code>, <code>TO 6</code> (VP-mode at-air, pump and vent states).</p>
+  </section>
+
+  <!-- =========================================================== EO -->
+  <section class="link" id="eo">
+    <h2>Scan generator / electron optics <small>"EO" board, four fibers from the IP board's DSP</small></h2>
+    <div class="facts">
+      <div><b>F3 (IP → EO)</b>Register frames, 3.6864 Mbit/s NRZ, 32-bit</div>
+      <div><b>F4 (EO → IP)</b>Read replies: start bit + 16-bit value</div>
+      <div><b>F1, F2 (IP → EO)</b>Frame gate and line gate</div>
+      <div><b>Addressing</b>register n = chip × 32 + reg; 5 chips</div>
+    </div>
+    <p>There are no text commands on this link. Every "command" is a write of one 16-bit value to one register, or a read request (frame bit 30 set). The frame is <code>0 · R · n(12) · value(16) · 11</code>, MSB first. The tables list every register written in our captures, grouped by chip.</p>
+
+    <h3>Fibers and reads</h3>
+    <div class="tw"><table>
+      <thead><tr><th>Signal</th><th>Seen</th><th>Meaning</th><th>Status</th></tr></thead>
+      <tbody>
+        <tr class="spec"><td class="cmd">F1</td><td>High ~360 ms at frame end; 2.76 / 1.52 ms pulse on frame restart; held high in line scan</td><td>Speculation: frame-valid gate for acquisition. It isn't the ramp timing source: the scan keeps running with F1 held high.</td><td><span class="chip spec">Speculation</span></td></tr>
+        <tr class="spec"><td class="cmd">F2</td><td>550 µs high at each line start; held high in line scan, spot and stopped scan</td><td>Speculation: line-valid gate. The per-line Y write follows its rising edge by ~27 µs.</td><td><span class="chip spec">Speculation</span></td></tr>
+        <tr class="conf"><td class="cmd">read: control</td><td>chips 0, 1, 2 → 0</td><td>Read before every lens write (read-modify-write) and before reprogramming the X ramp.</td><td><span class="chip conf">Confirmed</span></td></tr>
+        <tr class="unk"><td class="cmd">read: routing</td><td>chips 0, 1 → 4 or 5</td><td>Read before lens writes, but the reply (4 or 5) doesn't match the value written (15). What it reports is unknown.</td><td><span class="chip unk">Unknown</span></td></tr>
+        <tr class="conf"><td class="cmd">read: options, DACs</td><td>chip 3 options (= last written: 0xFC, 0xF4); chip 1 DAC0 / DAC1</td><td>Before external-scan changes, and when dynamic focus starts.</td><td><span class="chip conf">Confirmed</span></td></tr>
+      </tbody>
+    </table></div>
+
+    <h3>Chip 0: condensers, stigmators</h3>
+    <div class="tw"><table>
+      <thead><tr><th>Register</th><th>Values seen</th><th>Meaning</th><th>Status</th><th>Writes</th></tr></thead>
+      <tbody>
+        <tr class="conf"><td class="cmd"><code>0.DAC0</code> / <code>DAC1</code></td><td>0–2049 / 0–255</td><td>C1 (first condenser) coarse / fine. I = ((coarse « 8) + fine + 2048) / 1048575 × 3 A. Set by LEO-32's column model.</td><td><span class="chip conf">Confirmed</span></td><td class="n">330</td></tr>
+        <tr class="conf"><td class="cmd"><code>0.DAC2</code> / <code>DAC3</code></td><td>0–2268 / 0–251</td><td>C2 (second condenser) coarse / fine, same encoding.</td><td><span class="chip conf">Confirmed</span></td><td class="n">330</td></tr>
+        <tr class="spec"><td class="cmd"><code>0.DAC4</code> + <code>1.DAC3</code></td><td>2047, 3070 (2048 at boot)</td><td>"Pair A": 3070 when frozen. Speculation: a 3-level acquisition-control signal, not an analog setting.</td><td><span class="chip conf">Confirmed</span> <span class="chip spec">Speculation</span></td><td class="n">400</td></tr>
+        <tr class="spec"><td class="cmd"><code>0.DAC5</code> + <code>1.DAC2</code></td><td>2047, 1024</td><td>"Pair B": 1024 when acquisition stops; unfreeze passes 1024 → 2047. Same speculation as pair A.</td><td><span class="chip conf">Confirmed</span> <span class="chip spec">Speculation</span></td><td class="n">400</td></tr>
+        <tr class="conf"><td class="cmd"><code>0.DAC6</code> / <code>DAC7</code></td><td>1065–3931 / 0–2048</td><td>Stigmator X / Y, 12-bit, centre 2048; Y polarity inverted; always sent together.</td><td><span class="chip conf">Confirmed</span></td><td class="n">24</td></tr>
+        <tr class="unk"><td class="cmd"><code>0.DAC8</code> / <code>DAC9</code></td><td>2048 (boot only)</td><td>Never changed. Spare outputs or an unfitted option.</td><td><span class="chip unk">Unknown</span></td><td class="n">4</td></tr>
+        <tr class="unk"><td class="cmd"><code>0.control</code> <code>options</code> <code>routing</code></td><td>0 / 32 / 15 (boot)</td><td>Ramp-generator set-up on a chip whose ramp is never used. What 32 and 15 select is unknown.</td><td><span class="chip unk">Unknown</span></td><td class="n">8</td></tr>
+      </tbody>
+    </table></div>
+
+    <h3>Chip 1: objective, focus wobble</h3>
+    <div class="tw"><table>
+      <thead><tr><th>Register</th><th>Values seen</th><th>Meaning</th><th>Status</th><th>Writes</th></tr></thead>
+      <tbody>
+        <tr class="conf"><td class="cmd"><code>1.DAC0</code> / <code>DAC1</code></td><td>0–1634 / 0–2302</td><td>Objective (C3) coarse / fine, I = ((coarse « 8) + fine) / 1048575 × 3 A, fine centred on 2048. Focus = WD. DAC1 is also written once per line for dynamic focus.</td><td><span class="chip conf">Confirmed</span></td><td class="n">1330</td></tr>
+        <tr class="conf"><td class="cmd"><code>1.r00</code>–<code>r0A</code>, <code>control</code>, <code>routing</code></td><td>r00 = F − A; r01 = r02 = A or A/2; r08 = r09 = 2 or 4; r07 = r0A = 1; control 0x8063; routing 1</td><td>Focus wobble: the ramp generator swings the objective fine value about focus F with amplitude A (fast / slow). Off: control 0, DAC1 = F.</td><td><span class="chip conf">Confirmed</span></td><td class="n">86</td></tr>
+        <tr class="unk"><td class="cmd"><code>1.r03</code>–<code>r06</code></td><td>0</td><td>Written as 0 in every wobble set-up; their role in the ramp is unknown.</td><td><span class="chip unk">Unknown</span></td><td class="n">32</td></tr>
+        <tr class="spec"><td class="cmd"><code>1.DAC4</code>–<code>DAC7</code></td><td>128 (boot only)</td><td>8-bit mid-scale, on the board's DAC8408 parts. Speculation: electronic gun alignment for the unused "GUN ALIGN PWR" connector.</td><td><span class="chip spec">Speculation</span></td><td class="n">8</td></tr>
+        <tr class="unk"><td class="cmd"><code>1.DAC8</code>, <code>1.r1B</code></td><td>0</td><td>Always 0, but re-sent inside every beam-position block (with pairs A / B and the beam shift).</td><td><span class="chip unk">Unknown</span></td><td class="n">400</td></tr>
+        <tr class="unk"><td class="cmd"><code>1.DAC9</code>, <code>1.r1A</code></td><td>0 (boot only)</td><td>Never changed.</td><td><span class="chip unk">Unknown</span></td><td class="n">4</td></tr>
+      </tbody>
+    </table></div>
+
+    <h3>Chip 2: X scan</h3>
+    <div class="tw"><table>
+      <thead><tr><th>Register</th><th>Values seen</th><th>Meaning</th><th>Status</th><th>Writes</th></tr></thead>
+      <tbody>
+        <tr class="conf"><td class="cmd"><code>2.DAC5</code> / <code>DAC6</code></td><td>9497–32768 / 22031–60205</td><td>Scan coil weights X → coil B / coil A, 16-bit offset binary (32768 = 0, park = 32767). Set magnification, rotation and kV scaling.</td><td><span class="chip conf">Confirmed</span></td><td class="n">7268</td></tr>
+        <tr class="conf"><td class="cmd"><code>2.DAC4</code></td><td>837–50000</td><td>X ramp slope (per speed); X position in spot mode.</td><td><span class="chip conf">Confirmed</span></td><td class="n">112</td></tr>
+        <tr class="conf"><td class="cmd"><code>2.DAC3</code></td><td>2036–2048</td><td>Beam shift, coil A (2047 = 0).</td><td><span class="chip conf">Confirmed</span></td><td class="n">794</td></tr>
+        <tr class="conf"><td class="cmd"><code>2.DAC2</code></td><td>2088 / 2141 / 2158 / 2238, 2048</td><td>X centring offset per magnification range; 2048 with external scan.</td><td><span class="chip conf">Confirmed</span></td><td class="n">130</td></tr>
+        <tr class="conf"><td class="cmd"><code>2.DAC1</code></td><td>110, 1088, 1113, 41, …</td><td>X start offset: full frame / reduced area / split scan / spot.</td><td><span class="chip conf">Confirmed</span></td><td class="n">756</td></tr>
+        <tr class="unk"><td class="cmd"><code>2.DAC0</code></td><td>4095 (running), 0 (boot)</td><td>Constant while scanning. Unknown.</td><td><span class="chip unk">Unknown</span></td><td class="n">756</td></tr>
+        <tr class="conf"><td class="cmd"><code>2.r00</code> / <code>r08</code> / <code>r02</code></td><td>1023 / 16895 / 24831; 1024 / 512 / 256; 62</td><td>X start, points per line and step: full frame, reduced area, auto-stig window.</td><td><span class="chip conf">Confirmed</span></td><td class="n">165</td></tr>
+        <tr class="conf"><td class="cmd"><code>2.r0A</code></td><td>0–511</td><td>Line clock divider: 2<sup>speed</sup> − 1 at speeds 0–9; 2<sup>speed − 9</sup> − 1 in stepped mode.</td><td><span class="chip conf">Confirmed</span></td><td class="n">72</td></tr>
+        <tr class="spec"><td class="cmd"><code>2.r01</code> / <code>r09</code></td><td>232, 220, 116, 54 / 272, 288</td><td>Speculation: line overhead (flyback) counts; r01 halves in reduced area, and both differ at speeds 0–2.</td><td><span class="chip spec">Speculation</span></td><td class="n">350</td></tr>
+        <tr class="unk"><td class="cmd"><code>2.r07</code></td><td>1024 (running), 0 (boot)</td><td>Re-sent in every speed block. Unknown.</td><td><span class="chip unk">Unknown</span></td><td class="n">177</td></tr>
+        <tr class="conf"><td class="cmd"><code>2.control</code> / <code>routing</code></td><td>0, 0x8402, 0x8422 / 0, 8, 4</td><td>Stop / run analog ramp / run stepped or held X; routing 8 = analog ramp, 4 = stepped.</td><td><span class="chip conf">Confirmed</span></td><td class="n">406</td></tr>
+        <tr class="conf"><td class="cmd"><code>2.options</code></td><td>1–28</td><td>Bits 2–0 magnification range (relay), bit 3 analog ramp enable, bit 4 slow-slope range.</td><td><span class="chip conf">Confirmed</span></td><td class="n">158</td></tr>
+      </tbody>
+    </table></div>
+
+    <h3>Chip 3: Y scan</h3>
+    <div class="tw"><table>
+      <thead><tr><th>Register</th><th>Values seen</th><th>Meaning</th><th>Status</th><th>Writes</th></tr></thead>
+      <tbody>
+        <tr class="conf"><td class="cmd"><code>3.DAC4</code></td><td>469–64939</td><td>Y position, written by the host once per line; parked at 511 at frame end; Y position in spot mode.</td><td><span class="chip conf">Confirmed</span></td><td class="n">44307</td></tr>
+        <tr class="conf"><td class="cmd"><code>3.DAC5</code> / <code>DAC6</code></td><td>21948–59096 / 32767–56205</td><td>Scan coil weights Y → coil B / coil A. Tilt correction multiplies both by cos(tilt).</td><td><span class="chip conf">Confirmed</span></td><td class="n">1820</td></tr>
+        <tr class="conf"><td class="cmd"><code>3.DAC1</code></td><td>2047–2064</td><td>Beam shift, coil B.</td><td><span class="chip conf">Confirmed</span></td><td class="n">200</td></tr>
+        <tr class="conf"><td class="cmd"><code>3.DAC0</code></td><td>1931–2301, 2048</td><td>Y centring offset per range; 2048 with external scan.</td><td><span class="chip conf">Confirmed</span></td><td class="n">34</td></tr>
+        <tr class="unk"><td class="cmd"><code>3.DAC2</code> / <code>DAC3</code></td><td>3006 / 565 (running); 4095 / 0 and 0 / 2048 at other times</td><td>Constant while scanning. Unknown.</td><td><span class="chip unk">Unknown</span></td><td class="n">396</td></tr>
+        <tr class="conf"><td class="cmd"><code>3.r00</code> / <code>r01</code> / <code>r08</code> / <code>r02</code></td><td>511, 16639, 16219, 27391 / 504, 252, 84, 6 / 768, 384, 128, 10 / 84</td><td>Y start, lines, step per line: full frame, reduced area, auto-stig window, line scan.</td><td><span class="chip conf">Confirmed</span></td><td class="n">220</td></tr>
+        <tr class="conf"><td class="cmd"><code>3.r0A</code></td><td>0, 1</td><td>Line averaging N − 1; any write restarts the frame.</td><td><span class="chip conf">Confirmed</span></td><td class="n">138</td></tr>
+        <tr class="conf"><td class="cmd"><code>3.options</code></td><td>244–252</td><td>Bits 2–0 range (base 248); bit 3 internal scan (cleared = external scan).</td><td><span class="chip conf">Confirmed</span></td><td class="n">33</td></tr>
+        <tr class="unk"><td class="cmd"><code>3.r09</code></td><td>128</td><td>Constant in every ramp set-up. Unknown.</td><td><span class="chip unk">Unknown</span></td><td class="n">55</td></tr>
+        <tr class="unk"><td class="cmd"><code>3.r07</code> <code>DAC7</code> <code>DAC8</code> <code>control</code> <code>routing</code></td><td>0, 0, 0, 0, 4 (boot only)</td><td>Never changed after boot.</td><td><span class="chip unk">Unknown</span></td><td class="n">10</td></tr>
+      </tbody>
+    </table></div>
+
+    <h3>Chip 4: mode latch</h3>
+    <div class="tw"><table>
+      <thead><tr><th>Register</th><th>Values seen</th><th>Meaning</th><th>Status</th><th>Writes</th></tr></thead>
+      <tbody>
+        <tr class="spec"><td class="cmd"><code>4.DAC4</code></td><td>0, 1</td><td>1 for slow speeds (6–15) and spot mode, 0 for fast speeds. Speculation: a video filter or integrator select.</td><td><span class="chip conf">Confirmed</span> <span class="chip spec">Speculation</span></td><td class="n">45</td></tr>
+        <tr class="unk"><td class="cmd"><code>4.r00</code>–<code>r0A</code>, <code>control</code></td><td>r00 0, r01 1, r02 1, r07 0, r08 255, r09 255, r0A 0, control 0x8403 (boot only)</td><td>Set once at boot; the ramp generator runs (control bit 15) but nothing seen depends on it.</td><td><span class="chip unk">Unknown</span></td><td class="n">16</td></tr>
+      </tbody>
+    </table></div>
+    <p class="note">Never written in any capture: chip 0 DAC8 / DAC9 after boot, beam-blanking registers (the electrostatic beam blanker is an option not fitted here). The auto-focus / auto-stig routine was captured only in part: a 256 × 128 window, speed-2 settings and ±1000–1500-count stigmator steps.</p>
+  </section>
+</div>
+
+<script>
+(() => {
+  const rows = [...document.querySelectorAll("section.link tbody tr")];
+  const sections = [...document.querySelectorAll("section.link")];
+  let mode = "all", q = "";
+  // open-question counts in the section bar
+  for (const s of sections) {
+    const n = s.querySelectorAll("tbody tr.unk").length;
+    const a = document.querySelector(`.bar a[href="#${s.id}"]`);
+    if (a && n) a.insertAdjacentHTML("beforeend", `<span class="cnt" title="rows marked unknown">${n}?</span>`);
+  }
+  function apply() {
+    let shown = 0;
+    for (const r of rows) {
+      const open = r.classList.contains("unk") || r.classList.contains("spec");
+      const ok = (mode === "all" || open) && (!q || r.textContent.toLowerCase().includes(q));
+      r.hidden = !ok; if (ok) shown++;
+    }
+    for (const s of sections) {
+      for (const t of s.querySelectorAll(".tw")) {
+        const any = [...t.querySelectorAll("tbody tr")].some(r => !r.hidden);
+        t.hidden = !any; const h = t.previousElementSibling;
+        if (h && h.tagName === "H3") h.hidden = !any;
+      }
+      s.hidden = ![...s.querySelectorAll("tbody tr")].some(r => !r.hidden);
+    }
+    document.getElementById("empty").hidden = shown > 0;
+  }
+  document.getElementById("filt").addEventListener("click", e => {
+    const f = e.target.dataset.f; if (!f) return; mode = f;
+    for (const b of e.currentTarget.children) b.setAttribute("aria-pressed", b.dataset.f === f);
+    apply();
+  });
+  document.getElementById("q").addEventListener("input", e => { q = e.target.value.trim().toLowerCase(); apply(); });
+  if (location.hash) document.querySelector(location.hash)?.scrollIntoView();
+})();
+</script>
