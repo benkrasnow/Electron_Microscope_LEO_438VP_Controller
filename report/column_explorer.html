@@ -137,7 +137,17 @@ td.z { font-family: var(--mono); font-size: 12px; text-align: right; color: var(
         <div class="ctl">
           <label for="preset">LEO-32 setting</label>
           <select id="preset" class="wide"></select>
-          <div class="hint">Lens currents LEO-32's model computes for these settings (Normal / Depth mode, from our firmware model).</div>
+          <div class="hint">Presets are grouped: Normal and Depth pairs that are otherwise identical, then single changes from one reference setting.</div>
+          <label>Optibeam mode</label>
+          <span class="seg wide" id="mode" role="group" aria-label="Optibeam mode">
+            <button type="button" data-v="N" title="Convergence angle optimised for resolution at the probe current">Normal</button><button type="button" data-v="D" title="C2 at its strongest setting: small angle, large depth of field">Depth</button><button type="button" data-v="R" title="LEO-32 also picks the probe current from kV">Auto res.</button>
+          </span>
+          <label for="pc">Probe current</label>
+          <input id="pc" type="range" min="0.7" max="4.3" step="0.005">
+          <output id="pcO"></output>
+          <span></span>
+          <div class="row wide"><label class="chk"><input id="auto" type="checkbox" checked> LEO-32 computes the lenses</label></div>
+          <div class="hint">While ticked, C1, C2 and the objective follow LEO-32's lens model (our firmware port) for the kV, WD, probe current, mode, aperture and gun table. Moving a lens slider unticks it. The page's own current estimate (gun data × aperture overlap) is cruder than LEO-32's fitted model and reads about 3–4× lower in Normal mode.</div>
           <div class="sep"></div>
 
           <label for="kv">Accelerating voltage</label>
@@ -213,7 +223,9 @@ td.z { font-family: var(--mono); font-size: 12px; text-align: right; color: var(
           <li><b>Switch to the 750 µm aperture.</b> Far more current gets through and the angle grows, so spherical aberration takes over the spot size.</li>
           <li><b>Turn the fine focus.</b> The crossover image moves through the specimen and the spot grows on both sides.</li>
           <li><b>Add stigmator.</b> The x and y planes focus at different heights and the spot turns elliptical. Refocusing swaps its long axis.</li>
-          <li><b>Untick "Lenses track kV" and change kV.</b> Lens strength goes as current ÷ √V, so everything defocuses. LEO-32 rescales all lens currents with kV for this reason.</li>
+          <li><b>Drag the probe current.</b> LEO-32's model lowers C1 for more current (a bigger, brighter source image) and moves C2 to keep the angle near the optimum for that current.</li>
+          <li><b>Flip between a Normal and Depth pair.</b> Same kV, WD and current: Depth swings C2 to full strength, the crossover jumps far above the aperture and the angle drops, so the spot grows but stays sharp over a greater depth.</li>
+          <li><b>Untick "LEO-32 computes the lenses" and "Lenses track kV", then change kV.</b> Lens strength goes as current ÷ √V, so everything defocuses. LEO-32 rescales all lens currents with kV for this reason.</li>
         </ol>
       </section>
     </div>
@@ -238,15 +250,40 @@ const GUN = {
   lab6: [[500, 8.19e5, 7.845e-5, 0.25], [1000, 7.25e6, 7.488e-5, 0.42], [1500, 2.34e7, 6.849e-5, 0.57], [2000, 5.11e7, 6.253e-5, 0.70], [2500, 9.14e7, 5.735e-5, 0.82], [3000, 1.44e8, 5.29e-5, 0.92], [4000, 2.88e8, 4.569e-5, 1.09], [5000, 4.78e8, 4.014e-5, 1.23], [7500, 1.13e9, 3.062e-5, 1.51], [10000, 2.0e9, 2.458e-5, 1.71], [15000, 4.14e9, 1.734e-5, 1.98], [20000, 6.64e9, 1.317e-5, 2.14], [25000, 9.32e9, 1.047e-5, 2.25], [30000, 1.21e10, 8.6e-6, 2.32], [40000, 1.76e10, 6.18e-6, 2.39]],
   w: [[500, 1.62e6, 1.298e-4, 0.38], [1000, 6.15e6, 1.356e-4, 0.53], [1500, 1.32e7, 1.297e-4, 0.64], [2000, 2.27e7, 1.218e-4, 0.74], [2500, 3.43e7, 1.14e-4, 0.82], [3000, 4.81e7, 1.067e-4, 0.89], [4000, 8.14e7, 9.42e-5, 1.02], [5000, 1.22e8, 8.39e-5, 1.11], [7500, 2.53e8, 6.54e-5, 1.30], [10000, 4.22e8, 5.31e-5, 1.44], [15000, 8.59e8, 3.79e-5, 1.64], [20000, 1.42e9, 2.89e-5, 1.77], [25000, 2.08e9, 2.3e-5, 1.87], [30000, 2.84e9, 1.89e-5, 1.94], [40000, 4.62e9, 1.35e-5, 2.04]]
 };
+// presets: [group, [[label, changes from REF], ...]]; lenses come from the LEO-32 solver below
+const REF = { kv: 20, wd: 10, ap: 30, pa: 200, mode: "N", gun: "lab6" };
 const PRESETS = [
-  ["20 kV, WD 10 mm, 200 pA", 20, 10, 30, [1.2809, 0.4503, 1.0037]],
-  ["20 kV, WD 10 mm, 50 pA", 20, 10, 30, [1.6627, 0.4873, 1.0024]],
-  ["20 kV, WD 10 mm, 2 nA", 20, 10, 30, [0.8791, 0.4207, 1.0055]],
-  ["5 kV, WD 10 mm, 200 pA", 5, 10, 30, [0.8447, 0.1849, 0.4938]],
-  ["20 kV, WD 20 mm, 200 pA, Depth", 20, 20, 30, [0.3192, 1.6563, 0.7918]],
-  ["30 kV, WD 5 mm, 100 pA", 30, 5, 30, [1.2859, 0.6552, 1.4808]],
-  ["10 kV, WD 40 mm, 500 pA, 50 µm", 10, 40, 50, [0.8286, 0.3323, 0.4314]]
+  ["Normal vs Depth, otherwise identical", [
+    ["20 kV, WD 10 mm, 200 pA, 30 µm · Normal", {}],
+    ["20 kV, WD 10 mm, 200 pA, 30 µm · Depth", { mode: "D" }],
+    ["10 kV, WD 30 mm, 1 nA, 50 µm · Normal", { kv: 10, wd: 30, pa: 1000, ap: 50 }],
+    ["10 kV, WD 30 mm, 1 nA, 50 µm · Depth", { kv: 10, wd: 30, pa: 1000, ap: 50, mode: "D" }],
+    ["5 kV, WD 5 mm, 50 pA, 30 µm · Normal", { kv: 5, wd: 5, pa: 50 }],
+    ["5 kV, WD 5 mm, 50 pA, 30 µm · Depth", { kv: 5, wd: 5, pa: 50, mode: "D" }]
+  ]],
+  ["One change from 20 kV, WD 10 mm, 200 pA, 30 µm, Normal", [
+    ["Probe current 5 pA", { pa: 5 }],
+    ["Probe current 50 pA", { pa: 50 }],
+    ["Probe current 2 nA", { pa: 2000 }],
+    ["Probe current 20 nA", { pa: 20000 }],
+    ["5 kV", { kv: 5 }],
+    ["10 kV", { kv: 10 }],
+    ["30 kV", { kv: 30 }],
+    ["WD 5 mm", { wd: 5 }],
+    ["WD 20 mm", { wd: 20 }],
+    ["WD 40 mm", { wd: 40 }],
+    ["Aperture 50 µm", { ap: 50 }],
+    ["Aperture 750 µm", { ap: 750 }],
+    ["Auto resolution mode (picks 150 pA)", { mode: "R" }],
+    ["Tungsten gun table", { gun: "w" }]
+  ]],
+  ["Other", [
+    ["30 kV, WD 5 mm, 100 pA, 30 µm · Normal", { kv: 30, wd: 5, pa: 100 }],
+    ["10 kV, WD 40 mm, 500 pA, 50 µm · Normal", { kv: 10, wd: 40, pa: 500, ap: 50 }],
+    ["20 kV, WD 20 mm, 200 pA, 30 µm · Depth", { wd: 20, mode: "D" }]
+  ]]
 ];
+const PRESET_LIST = PRESETS.flatMap(([, items]) => items);
 
 const srvOf = kv => { const v = Math.max(kv * 1000, 100); return Math.sqrt(v * (1 + v / 1021955.1)); };
 function gunAt(kv, tab) {
@@ -275,8 +312,85 @@ function overlapFrac(R, rho, d) {
   return Math.min(1, a / (Math.PI * rho * rho));
 }
 
+// ---------------------------------------------------------------- LEO-32 lens solver
+// Port of analysis/optics/optics_model.py Column.compute (= firmware optics.cpp): the decoded Optibeam equations with
+// four constants fitted to the 2026-11-15 captures. Inputs kV, displayed WD, probe current, mode, aperture; out: lens currents.
+const F1_MIN = 0.004970677, F1_MAX = 0.0770107, F2_MIN = 0.003679638, WD_MIN = 0.001, WD_MAX = 0.12;
+const FIT = { kN: 0.95935, aN: 0.91561, kD: 12.78728, kd0: 1.46246, thr: 0.95 };
+const AUTORES = [[2, 50], [5, 70], [10, 90], [20, 150]];      // kV, pA LEO-32 picks in Auto resolution
+const k2OfF = (L, f) => { const [a, b, c] = LENS[L], d = Math.max((f - a) ** 2 - b, 0); return ((f - a) - Math.sqrt(d)) / c; };
+const csOf = (k2, m) => (15.0471 / k2 + 0.00261369 + 0.000332747 * k2) ** 3 * (1 + m) ** 4;
+function autoresPA(kv) {
+  const A = AUTORES;
+  if (kv <= A[0][0]) return A[0][1];
+  let i = A.findIndex(([k]) => kv <= k); if (i < 0) i = A.length - 1;
+  const [k0, p0] = A[i - 1], [k1, p1] = A[i];
+  return Math.exp(Math.log(p0) + Math.log(kv / k0) / Math.log(k1 / k0) * Math.log(p1 / p0));
+}
+function condState(f1, f2) {
+  const a = image(ZH1, ZH1P, f1, Z_GUN), b = image(ZH2, ZH2P, f2, a.z);
+  return { z: b.z, M: a.m * b.m };
+}
+function solveCondensers(M, zt) {                      // f1, f2 giving magnification M with the C2 crossover at zt
+  const u1 = ZH1 - Z_GUN, v2 = zt - ZH2P;
+  const z1 = (M * u1 * ZH2 + ZH1P * v2) / (M * u1 + v2), v1 = z1 - ZH1P, u2 = ZH2 - z1;
+  return [u1 * v1 / (u1 + v1), u2 * v2 / (u2 + v2)];
+}
+function f1ForM(M, f2) {
+  let lo = F1_MIN, hi = F1_MAX;
+  for (let i = 0; i < 60; i++) { const m = (lo + hi) / 2; if (condState(m, f2).M < M) lo = m; else hi = m; }
+  return (lo + hi) / 2;
+}
+function objectiveK2(wd, zobj, k2) {                   // excitation² imaging zobj onto the specimen, and magnification
+  for (let i = 0; i < 50; i++) {
+    const [zh, zhp] = c3Planes(k2), u = zh - zobj, v = wd - zhp;
+    const k2n = Math.min(Math.max(k2OfF(3, u * v / (u + v)), K3_MIN ** 2), K3_MAX ** 2);
+    if (Math.abs(k2n - k2) < 1e-9) break;
+    k2 = k2n;
+  }
+  const [zh, zhp] = c3Planes(k2);
+  return [k2, (wd - zhp) / (zh - zobj)];
+}
+function solveLenses(kv, wdDisp, pa, mode, apUm, gunTab) {
+  const srv = srvOf(kv);
+  if (mode === "R") pa = autoresPA(kv);
+  const ip = pa * 1e-12, wd = Math.min(Math.max((wdDisp / 1000 - WD_B) / WD_A, WD_MIN), WD_MAX);
+  const g = gunAt(kv, gunTab), B = g[1], d0 = g[2] * FIT.kd0;
+  const r = apUm / 2e6, Kl = 1.30364e-9 / srv;
+  let f1 = 0.02, f2 = 0.02, k3 = 34, m3;
+  for (let it = 0; it < 3; it++) {                     // condensers <-> objective (its object is the C2 crossover)
+    [k3, m3] = objectiveK2(wd, condState(f1, f2).z, k3);
+    const [zh3, zh3p] = c3Planes(k3), v3 = wd - zh3p;
+    if (mode === "D") {                                // C2 at its limit; C1 so that d·α matches the current
+      const KI = FIT.kD * 0.53 * Math.sqrt(ip / B);
+      f2 = F2_MIN;
+      let lo = F1_MIN, hi = F1_MAX;
+      for (let i = 0; i < 60; i++) {
+        f1 = (lo + hi) / 2;
+        const c = condState(f1, f2), alpha = r / (Z_AP - c.z) * (zh3 - c.z) / v3;
+        if (d0 * c.M * alpha < KI) lo = f1; else hi = f1;
+      }
+      continue;
+    }
+    const KI = FIT.kN * 0.53 * Math.sqrt(ip / B);    // Normal: optimum angle from Cs, then the condensers to deliver it
+    const alpha = FIT.aN * ((KI ** 2 + Kl ** 2) / (3 * (0.278 * csOf(k3, m3)) ** 2)) ** 0.125;
+    const M = KI / alpha / (d0 * m3), den = alpha * v3 - r;
+    if (den > (1 - FIT.thr) * alpha * v3) [f1, f2] = solveCondensers(M, Z_AP - r * (zh3 - Z_AP) / den);
+    else f2 = 0;
+    if (!(f2 >= F2_MIN)) { f2 = F2_MIN; f1 = f1ForM(M, f2); }
+    f1 = Math.min(Math.max(f1, F1_MIN), F1_MAX);
+  }
+  [k3] = objectiveK2(wd, condState(f1, f2).z, k3);
+  const k1 = Math.sqrt(k2OfF(1, f1)), k2 = Math.sqrt(k2OfF(2, f2));
+  const a11 = N[1] / (CAL[1] * srv), a12 = N[2] * XT / srv, b1 = k1 - N[1] * REM[1] / (CAL[1] * srv);
+  const a21 = N[1] * XT / srv, a22 = N[2] / (CAL[2] * srv), b2 = k2 - N[2] * REM[2] / (CAL[2] * srv);
+  const det = a11 * a22 - a12 * a21;
+  return { I1: (b1 * a22 - a12 * b2) / det, I2: (a11 * b2 - b1 * a21) / det, I3: CAL[3] * Math.sqrt(k3) * srv / N[3] - REM[3], pa };
+}
+
 // ---------------------------------------------------------------- state
-const s = { kv: 20, gun: "lab6", track: true, tilt: 0, I1: 1.2809, I2: 0.4503, I3: 1.0037, I3f: 0, ap: 30, stig: 0, wd: 10, scan: 0, anim: false };
+const s = { kv: 20, gun: "lab6", track: true, tilt: 0, I1: 1.2809, I2: 0.4503, I3: 1.0037, I3f: 0, ap: 30, stig: 0, wd: 10, scan: 0, anim: false,
+  pa: 200, mode: "N", auto: true, paEff: 200 };
 let M = null;          // last computed model
 let sel = "c1";
 
@@ -704,7 +818,8 @@ function fmtI(A) { return A >= 1e-9 ? (A * 1e9).toFixed(A >= 1e-8 ? 1 : 2) + " n
 const above = z => z == null ? "—" : !isFinite(z) ? "at infinity" : (-z * 1e3).toFixed(1) + " mm";
 function readouts() {
   const S = M.SX, rows = [];
-  rows.push(["Probe current (est.)", fmtI(M.Ip), true]);
+  rows.push(["Probe current, this page's estimate", fmtI(M.Ip), true]);
+  if (s.auto) rows.push(["  LEO-32's target", fmtI(s.paEff * 1e-12) + (s.mode === "R" ? " (auto)" : "")]);
   rows.push(["Probe diameter, x", S ? fmtLen(S.d) : "—", true]);
   rows.push(["  source image + defocus", S ? fmtLen(S.geo) : "—"]);
   rows.push(["  spherical (Cs " + (M.Cs * 1e3).toFixed(0) + " mm)", S ? fmtLen(S.ds) : "—"]);
@@ -747,6 +862,17 @@ function syncUI() {
   $("scan").value = s.scan; $("scanO").textContent = (s.scan * 100).toFixed(0) + " %";
   for (const b of $("gun").children) b.setAttribute("aria-pressed", b.dataset.v === s.gun);
   for (const b of $("ap").children) b.setAttribute("aria-pressed", +b.dataset.v === s.ap);
+  for (const b of $("mode").children) b.setAttribute("aria-pressed", b.dataset.v === s.mode);
+  $("pc").value = Math.log10(s.mode === "R" ? s.paEff : s.pa); $("pc").disabled = s.mode === "R";
+  $("pcO").textContent = fmtI((s.mode === "R" ? s.paEff : s.pa) * 1e-12);
+  $("auto").checked = s.auto;
+}
+// LEO-32 model: recompute C1, C2 and the objective from the present settings
+function relens() {
+  if (!s.auto) return;
+  const r = solveLenses(s.kv, s.wd, s.pa, s.mode, s.ap, s.gun);
+  s.I1 = r.I1; s.I2 = r.I2; s.paEff = r.pa;
+  s.I3 = Math.round(r.I3 * 1000) / 1000; s.I3f = r.I3 - s.I3;
 }
 function update() { M = compute(); syncUI(); readouts(); draw(); }
 
@@ -768,28 +894,35 @@ function buildParts() {
   }
 }
 function applyPreset(i) {
-  const [, kv, wd, ap, I] = PRESETS[i];
-  Object.assign(s, { kv, wd, ap, I1: I[0], I2: I[1], I3: Math.round(I[2] * 1000) / 1000, I3f: I[2] - Math.round(I[2] * 1000) / 1000, stig: 0, tilt: 0, scan: 0, gun: "lab6" });
-  update();
+  Object.assign(s, REF, PRESET_LIST[i][1], { stig: 0, tilt: 0, scan: 0, auto: true });
+  relens(); update();
 }
 
-$("preset").innerHTML = PRESETS.map((p, i) => `<option value="${i}">${p[0]}</option>`).join("") + `<option value="-1" hidden>Custom</option>`;
+let pi = 0;
+$("preset").innerHTML = PRESETS.map(([g, items]) => `<optgroup label="${g}">` + items.map(p => `<option value="${pi++}">${p[0]}</option>`).join("") + `</optgroup>`).join("")
+  + `<option value="-1" hidden>Custom</option>`;
 $("preset").addEventListener("change", e => applyPreset(+e.target.value));
 const custom = () => { $("preset").value = "-1"; };
 $("kv").addEventListener("input", e => {
   const kv = +e.target.value;
-  if (s.track) {
+  if (s.track && !s.auto) {
     const r = srvOf(kv) / srvOf(s.kv);
     s.I1 = (s.I1 + REM[1]) * r - REM[1]; s.I2 = (s.I2 + REM[2]) * r - REM[2];
     const I3 = (s.I3 + s.I3f + REM[3]) * r - REM[3]; s.I3 = Math.round(I3 * 1000) / 1000; s.I3f = I3 - s.I3;
   }
-  s.kv = kv; custom(); update();
+  s.kv = kv; relens(); custom(); update();
 });
 $("track").addEventListener("change", e => { s.track = e.target.checked; });
-for (const [id, key, f] of [["tilt", "tilt"], ["c1", "I1"], ["c2", "I2"], ["c3", "I3"], ["c3f", "I3f"], ["stig", "stig"], ["wd", "wd"], ["scan", "scan"]])
-  $(id).addEventListener("input", e => { s[key] = +e.target.value; if (id !== "scan" && id !== "stig") custom(); update(); });
-$("gun").addEventListener("click", e => { const v = e.target.dataset.v; if (v) { s.gun = v; update(); } });
-$("ap").addEventListener("click", e => { const v = e.target.dataset.v; if (v) { s.ap = +v; custom(); update(); } });
+$("auto").addEventListener("change", e => { s.auto = e.target.checked; custom(); relens(); update(); });
+$("pc").addEventListener("input", e => { s.pa = Math.round(10 ** +e.target.value * 100) / 100; s.auto = true; custom(); relens(); update(); });
+$("mode").addEventListener("click", e => { const v = e.target.dataset.v; if (v) { s.mode = v; s.auto = true; custom(); relens(); update(); } });
+// lens sliders take over from the model; settings the model uses re-solve the lenses while it is on
+for (const [id, key] of [["c1", "I1"], ["c2", "I2"], ["c3", "I3"], ["c3f", "I3f"]])
+  $(id).addEventListener("input", e => { s[key] = +e.target.value; s.auto = false; custom(); update(); });
+for (const [id, key] of [["tilt", "tilt"], ["stig", "stig"], ["wd", "wd"], ["scan", "scan"]])
+  $(id).addEventListener("input", e => { s[key] = +e.target.value; if (id === "wd") relens(); if (id === "tilt" || id === "wd") custom(); update(); });
+$("gun").addEventListener("click", e => { const v = e.target.dataset.v; if (v) { s.gun = v; custom(); relens(); update(); } });
+$("ap").addEventListener("click", e => { const v = e.target.dataset.v; if (v) { s.ap = +v; custom(); relens(); update(); } });
 $("af").addEventListener("click", () => {
   if (!autofocus()) { $("status").innerHTML = "<b>The objective can't reach this WD</b> with the present condenser setting."; return; }
   update();
