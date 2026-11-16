@@ -5,4 +5,4 @@
 - [Performance tests after bring-up](performance-tests-after-bringup.md) — list in notes/PERFORMANCE_TESTS.md; item 1 = eo.gun 1 tungsten table
 - [GitHub publishing](github-publishing.md) — public repo benkrasnow/Electron_Microscope_LEO_438VP_Controller; captures + decompiled LEO-32 text stay local
 - [Old-system tests](old-system-tests.md) — notes/OLD_SYSTEM_TESTS.md: hpapp32 title, VP Status, start-order checks
-- [Future features](future-features.md) — notes/FUTURE_FEATURES.md; item 1 = web UI optimize-resolution (OBI sharpness → C3 autofocus / C1-C3 tuning)
+- [Future features](future-features.md) — notes/FUTURE_FEATURES.md; 1 = web UI optimize-resolution (C3 autofocus / C1-C3), 2 = auto stigmator (autofocus then stig X/Y)

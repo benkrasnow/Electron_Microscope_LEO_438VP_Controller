@@ -12,7 +12,7 @@ On 2026-11-15 the user asked for a note to later develop an "optimize resolution
 - C3 only, for autofocus; or
 - C1, C2 and C3 together, for the best resolution at a given WD and physical aperture.
 
-The details are in `notes/FUTURE_FEATURES.md` (Complete_438VP_control).
+Item 2 (added the same day): an auto stigmator. It runs autofocus first, then adjusts stig X and stig Y for the highest sharpness. The details are in `notes/FUTURE_FEATURES.md` (Complete_438VP_control).
 
 The user declined adding "chromatic-aware angle choice in the firmware model" to the performance-test list. Image-based optimisation is the route they want instead.
 

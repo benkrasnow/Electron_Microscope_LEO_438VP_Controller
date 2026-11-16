@@ -30,6 +30,23 @@ Image-based tuning of the column, instead of relying only on the LEO-32 model's 
 **Prerequisites.**
 - OBI imaging and the control box working together in the web UI.
 - A test specimen with fine detail (gold on carbon, tin balls).
-- Possibly a stigmator step as well: astigmatism limits the gain, so autostigmation is a natural third mode.
+- Astigmatism limits the gain of mode B, so it should use auto stigmation (feature 2) at its best point.
 
 **Related:** the column explorer (`report/column_explorer.html`) shows how C1, C2 and the aperture trade convergence angle against source size. LEO-32's optimiser ignores chromatic aberration, so measured optimisation may help most at low kV.
+
+## 2. Auto stigmator in the web UI (requested 2026-11-15)
+
+Uses the same sharpness measurement as feature 1.
+
+**Sequence.**
+1. Run autofocus (feature 1, mode A) to get the best focus with the present stigmator setting.
+2. Adjust stig X and stig Y to maximise sharpness, for example:
+   - alternating 1-D peak searches (X, then Y, repeated with smaller steps until the gain stops); or
+   - a small 2-D pattern search starting at the present values.
+3. Refocus (autofocus again), since correcting astigmatism moves the best focus to the circle of least confusion. Repeat steps 2–3 once if the score still improved noticeably.
+
+**Notes.**
+- Stay within the stigmator limits LEO-32 stores (`Data.vac` Stig X / Y limits) and step sizes scaled with magnification.
+- A directional sharpness measure helps: the ratio of x and y gradient energy (or FFT power along two axes) shows which way the image is smeared. It can pick the sign of the first stig step, which saves searching.
+- Do it at a magnification where the astigmatism is visible but the field still has detail (the user picks it, or a default such as 10–20 kx on the test specimen).
+- The web UI's XY stigmator pad should show the result, so the user can see where auto stig landed and fine-tune from there.
