@@ -77,18 +77,34 @@
         <div class="obihead">Photo</div>
         <label class="tool">Size
           <select id="selPhoto">
+            <option value="512x384">512×384</option>
             <option value="1024x768">1024×768</option>
+            <option value="1024x1024">1024×1024</option>
             <option value="2048x1536" selected>2048×1536</option>
+            <option value="2048x2048">2048×2048</option>
+            <option value="3072x2304">3072×2304</option>
             <option value="4096x3072">4096×3072</option>
+            <option value="4096x4096">4096×4096</option>
+            <option value="6144x4608">6144×4608</option>
+            <option value="8192x6144">8192×6144</option>
           </select>
         </label>
         <label class="tool">Dwell
           <select id="selPhotoDwell">
+            <option value="250">0.25 µs</option>
+            <option value="500">0.5 µs</option>
             <option value="1000">1 µs</option>
+            <option value="2000">2 µs</option>
             <option value="4000" selected>4 µs</option>
+            <option value="8000">8 µs</option>
             <option value="16000">16 µs</option>
+            <option value="32000">32 µs</option>
+            <option value="64000">64 µs</option>
+            <option value="128000">128 µs</option>
+            <option value="256000">256 µs</option>
           </select>
         </label>
+        <div class="photoest" id="photoEst" title="Pixels × dwell (dwell rounded to the OBI dwell unit). Beam settling and USB transfer add a little on top.">–</div>
         <button id="btnCapture" class="accent">◉ Capture</button>
       </div>
     </div>

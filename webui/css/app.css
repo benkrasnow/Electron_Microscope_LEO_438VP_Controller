@@ -78,6 +78,8 @@ hr.faint { border: 0; border-top: 1px solid var(--line); opacity: .6; margin: 6p
 /* OBI (scan / capture) controls: a column between the image and the detector column */
 .obibar { width: 150px; flex: none; display: flex; flex-direction: column; gap: 14px; padding: 14px 12px; background: var(--panel); border-left: 1px solid var(--line); overflow-y: auto; }
 .obigroup { display: flex; flex-direction: column; gap: 10px; }
+.photoest { color: var(--muted); font-size: 12px; line-height: 1.4; }
+.photoest b { color: var(--text, inherit); font-weight: 600; }
 .obihead { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .6px; }
 .obibar .seg { display: flex; flex-direction: column; }
 .obibar .seg button { padding: 8px 6px; white-space: nowrap; }

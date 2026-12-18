@@ -10,7 +10,7 @@ const viewer = new Viewer($("canvas"));
 const worker = new Worker(URL.createObjectURL(new Blob([`(${obiWorkerMain.toString()})();`], { type: "text/javascript" })));
 let st = null;                 // last status from the box
 let lastFrame = null;          // {w,h,bits,data}
-let live = false, capturing = false, resumeLive = false;
+let live = false, capturing = false, resumeLive = false, captureTimer = 0;
 let obiState = { bridge: false, obi: false, demo: false };
 
 // ---------------------------------------------------------------- preferences (this browser)
@@ -485,7 +485,30 @@ function liveCfg() {
 }
 $("selRes").value = prefs.res; $("selSpeed").value = prefs.speed; $("selPhoto").value = prefs.photo; $("selPhotoDwell").value = prefs.photoDwell;
 for (const [id, key] of [["selRes", "res"], ["selSpeed", "speed"], ["selPhoto", "photo"], ["selPhotoDwell", "photoDwell"]])
-  $(id).onchange = (e) => { prefs[key] = e.target.value; savePrefs(); worker.postMessage({ type: "config", cfg: liveCfg() }); updateDatabar(); };
+  $(id).onchange = (e) => { prefs[key] = e.target.value; savePrefs(); worker.postMessage({ type: "config", cfg: liveCfg() }); updateDatabar(); updatePhotoEst(); };
+if (![...$("selPhoto").options].some((o) => o.value === prefs.photo)) $("selPhoto").value = prefs.photo = PREF_DEFAULTS.photo;
+if (![...$("selPhotoDwell").options].some((o) => o.value === prefs.photoDwell)) $("selPhotoDwell").value = prefs.photoDwell = PREF_DEFAULTS.photoDwell;
+
+// Photo time estimate: pixels × dwell, with the dwell as the OBI will run it (a whole number
+// of dwell units, at most 65535 of them).
+function photoDwellNs() {
+  const u = +prefs.dwellUnit || 125;
+  return Math.max(1, Math.min(65535, Math.round(+prefs.photoDwell / u))) * u;
+}
+function photoSeconds() { const [w, h] = parseRes(prefs.photo); return (w * h * photoDwellNs()) / 1e9; }
+function fmtDur(s) {
+  if (s < 1) return `${Math.round(s * 1000)} ms`;
+  if (s < 60) return `${s.toFixed(s < 10 ? 1 : 0)} s`;
+  const m = Math.floor(s / 60), r = Math.round(s % 60);
+  if (m < 60) return `${m} min ${String(r).padStart(2, "0")} s`;
+  return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")} min`;
+}
+function updatePhotoEst() {
+  const [w, h] = parseRes(prefs.photo);
+  const mb = (w * h * 2) / 1e6;
+  $("photoEst").innerHTML = `≈ <b>${fmtDur(photoSeconds())}</b> per frame · ${(w * h / 1e6).toFixed(1)} Mpx · ${mb >= 10 ? Math.round(mb) : mb.toFixed(1)} MB 16-bit`;
+}
+updatePhotoEst();
 
 async function startLive() {
   if (prefs.scanExt && st && st.eo.mode !== "external") await send("scan ext").catch(() => {});
@@ -508,6 +531,14 @@ $("btnCapture").onclick = () => {
   capturing = true; resumeLive = live;
   if (live) stopLive();
   $("btnCapture").textContent = "◉ Capturing…";
+  // Countdown on the button from the estimate (the frame arrives when the scan ends).
+  const total = photoSeconds(), t0 = performance.now();
+  clearInterval(captureTimer);
+  if (total >= 2) captureTimer = setInterval(() => {
+    if (!capturing) { clearInterval(captureTimer); return; }
+    const left = total - (performance.now() - t0) / 1000;
+    $("btnCapture").textContent = left > 0 ? `◉ Capturing… ${left < 60 ? Math.ceil(left) + " s" : fmtDur(left)} left` : "◉ Capturing… finishing";
+  }, 500);
   worker.postMessage({ type: "single", cfg: { w, h, bits: 16, dwellNs: +prefs.photoDwell, dwellUnitNs: +prefs.dwellUnit, mag: st ? st.eo.mag : 100, focus: st ? st.eo.focus : 2234 } });
 };
 
@@ -816,7 +847,7 @@ const bindPref = (id, key, num = true, ev = "change") => {
   el.addEventListener(ev, () => {
     prefs[key] = el.type === "checkbox" ? el.checked : num ? +el.value : el.value;
     savePrefs();
-    worker.postMessage({ type: "config", cfg: liveCfg() });
+    worker.postMessage({ type: "config", cfg: liveCfg() }); updatePhotoEst();
     updateDatabar();
   });
 };
