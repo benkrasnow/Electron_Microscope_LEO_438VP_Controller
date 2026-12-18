@@ -146,9 +146,43 @@ Settles: interlock labels in the replacement UI, option-flag fields, and a diagn
 
 ---
 
-## 3. Order of work
+## 3. Passive captures and inspections still to do on the old system
 
-1. **Test E** and the passive parts of **A** and **C**: possible now with LEO-32 and the logger.
+Added 2026-12-18 after a review of every link spec. These need only LEO-32, the serial logger (COM4 on DESKTOP-5L6IUON), the MSO24, or a physical look at the hardware. Do them before the old PC is retired. The passive parts of tests A, C and E above belong to the same sessions.
+
+### Test F: stage link while changing magnification (`.SW` joystick scaling)
+
+Logger on the stage/vacuum link; vacuum ready; beam off is fine.
+1. Start at 86×. Step magnification through 30×, 100×, 200×, 1000×, 10,000×, 50,000× and back to 100×, writing down each value.
+2. Log every `.SW n` sent. Expected `n ≈ 114,580 / magnification` (nm per pixel; ~1146 at 100×, ~11 at 10,000×), sent only when the value changes by more than 5 %.
+3. At two magnifications, push the joystick fully left for a timed few seconds and note how far the image moves, to confirm the stage really uses `.SW` for its speed.
+
+Settles: open item "`.SW` format and scaling" in `STAGE_VACUUM_INTERFACE_SPEC.md` §8, and how the replacement must scale the joystick with magnification.
+
+### Test G: EO board sweeps with the beam on
+
+Scope on the EO fibers as in the earlier captures, `cold_boot_loop.py` with the burst trigger. Vacuum ready, **beam on** (20 kV, usual filament), a specimen in view: kV-dependent values captured with the beam off are not usable, because LEO-32 then computes a 100 V column.
+1. **Wobble amplitude:** at 10,000×, wobble fast at 100 %, 50 %, 10 %; repeat at WD 5, 10 and 20 mm. Gives A at 100 % (expected ≈ 500) and its WD dependence.
+2. **Dynamic focus:** angle 0°, 15°, 30°, 45°, 60° at 1000×; then 30° at 200×, 5000× and 20,000×. Gives the per-line objective slope vs angle and magnification.
+3. **Stigmator step table:** one X+ and one Y+ click at 100×, 1000×, 5000×, 10,000×, 50,000×. Gives the step size vs magnification.
+
+Settles: the three EO "vs magnification / WD" open items in `SCAN_GENERATOR_INTERFACE_SPEC.md` §7.
+
+### Test H: physical inspection and probing (no link capture)
+
+1. **Lens and coil pins:** with a current probe, identify the C1, C2, C3 and Stig connector pins and the A / B scan-coil pins on the EO board while stepping each DAC from LEO-32 (focus, Optibeam probe current, stig X / Y).
+2. **External-scan path:** with OBI driving SCAN IN, trace where the ±10 V X / Y signal goes on the EO board.
+3. **SE / VPSE switchbox drive:** follow the switchbox relay cable to its source (believed to be the VP controller board) and note the connector and pins.
+4. **VP port handshake lines:** tap RTS and DTR (and CTS / DSR if wired) on COM2 during a pump-down and a `TO 7` / `TO 10` cycle, to see whether the VP board needs any of them. This matters for the fiber connection that replaces the DB9.
+5. **Real EHT faults:** leave the logger on the EHT link during normal use whenever possible. A real trip or blown filament confirms status bits 0x02 / 0x04 (item 1).
+
+Settles: hardware open items in the EO, VP and EHT specs that no amount of link capture can answer.
+
+---
+
+## 4. Order of work
+
+1. **Tests F, G, H**, **Test E** and the passive parts of **A** and **C**: possible now with LEO-32, the logger and the scope.
 2. **Test A** (active) as soon as the control box can drive the EHT link. It is the highest-value safety item.
 3. **Tests C** and **D** (active) before the replacement is allowed to move the stage automatically or switch VP.
 4. **Test B** once the control box drives the EO board. Run it before OBI imaging work, so the gates and filters are understood when image quality is compared.

@@ -10,5 +10,6 @@ Rules the new controller must enforce, collected while decoding the original lin
 
 ## EHT supply
 
-- Nothing needs to be sent to the EHT supply for VP mode. `TO 7` activates the PMT switchbox in hardware, and the scintillator stays on (it is caged by the collector grid).
+- **Scintillator HV off in VP.** Clear `.O` bit 0x0800 on the EHT link whenever the chamber is in VP (or the vacuum interlock is active), and set it again once back in high vacuum. `TO 7` switches the SE / VPSE PMT switchbox in hardware, but the scintillator is a separate supply.
+  *Why:* the EHT firmware's `_cp_scint_toggle` / `g_VP_mode` path forces 0x0800 off in VP mode (see `EHT_PROTOCOL.md` and the EHT spec §7 rule 5). LEO-32 never ran it on this machine because its VP controls are greyed out, which likely explains why VP mode never showed a signal. (Superseded note, 2026-11-13: this file first said nothing needed to be sent to the EHT for VP and the scintillator could stay on.)
 - The ramp sequences in `EHT_PROTOCOL.md` (filament up ~14 s, down ~8.5 s) should be kept as the minimum ramp rates.
