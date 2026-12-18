@@ -21,7 +21,7 @@ This is the operator interface for the microscope. It runs in **Chrome or Edge**
    - `index.html` opened straight from disk. This also works, using plain scripts and a worker built in-page, and imaging reaches the bridge at `ws://localhost:8438`. 
 4. Click **Control box** in the top bar and pick the Teensy. The page never connects by itself (not on load, not when a USB device is plugged in), because another Teensy on the PC could be picked up by mistake. After a reload, an unplug or a disconnect, click **Control box** again.
 
-The bridge relays bytes and does nothing else. The control-box functions work without it; only imaging needs it.
+The bridge relays bytes and does nothing else. The OBI applet serves one client at a time (a new connection drops the old one), so only one open page gets the imaging link: another page shows "OBI is in use by another open page" and connects once that page is closed. The control-box functions work without it; only imaging needs it.
 
 ## Operator page
 

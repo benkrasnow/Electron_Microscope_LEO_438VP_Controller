@@ -88,7 +88,13 @@ def _unmask(data, mask):
     return (int.from_bytes(data, "big") ^ int.from_bytes(m, "big")).to_bytes(n, "big")
 
 
+# The OBI applet serves one client: a second connection drops the first. With two pages
+# open they would knock each other off every few seconds, so only one page holds OBI.
+obi_owner = None
+
+
 async def obi_session(ws, host, port):
+    global obi_owner
     tcp = None
 
     async def status(state, msg=""):
@@ -96,9 +102,14 @@ async def obi_session(ws, host, port):
 
     async def connect():
         nonlocal tcp
+        global obi_owner
+        if obi_owner is not None and obi_owner is not ws:
+            await status("down", "OBI is in use by another open page: close it, this page then connects")
+            return
         try:
             r, w = await asyncio.wait_for(asyncio.open_connection(host, port), 3)
             tcp = (r, w)
+            obi_owner = ws
             await status("connected", f"{host}:{port}")
             asyncio.ensure_future(pump_tcp(r))
         except Exception as e:  # noqa: BLE001 - report any connection failure to the page
@@ -115,28 +126,41 @@ async def obi_session(ws, host, port):
                 await ws.send(chunk)
         except Exception:  # noqa: BLE001
             pass
-        tcp = None
+        release()
         if not ws.closed:
-            await status("down", "OBI closed the connection")
-
-    await connect()
-    while True:
-        m = await ws.recv()
-        if m is None:
-            break
-        is_text, data = m
-        if is_text:
             try:
-                cmd = json.loads(data).get("cmd")
-            except ValueError:
-                cmd = None
-            if cmd == "connect" and tcp is None:
-                await connect()
-        elif tcp is not None:
-            tcp[1].write(data)
-            await tcp[1].drain()
-    if tcp is not None:
-        tcp[1].close()
+                await status("down", "OBI closed the connection")
+            except Exception:  # noqa: BLE001 - the page went away too
+                pass
+
+    def release():
+        nonlocal tcp
+        global obi_owner
+        if tcp is not None:
+            tcp[1].close()                 # also when OBI closed first (no CLOSE_WAIT left behind)
+            tcp = None
+        if obi_owner is ws:
+            obi_owner = None
+
+    try:
+        await connect()
+        while True:
+            m = await ws.recv()
+            if m is None:
+                break
+            is_text, data = m
+            if is_text:
+                try:
+                    cmd = json.loads(data).get("cmd")
+                except ValueError:
+                    cmd = None
+                if cmd == "connect" and tcp is None:
+                    await connect()
+            elif tcp is not None:
+                tcp[1].write(data)
+                await tcp[1].drain()
+    finally:
+        release()
 
 
 async def handle(reader, writer, args):
