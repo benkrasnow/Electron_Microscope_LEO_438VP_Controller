@@ -54,9 +54,14 @@ function sendBytes(arr) { if (ws && ws.readyState === 1 && obiUp) ws.send(arr in
 function frameRequest(c, isSingle) {
   const w = c.w, h = c.h, n = w * h, bpp = c.bits === 16 ? 2 : 1, mode = c.bits === 16 ? MODE16 : MODE8;
   // Square pixels: the longer side spans the full 14-bit DAC range, the shorter side is centred.
-  const span = Math.max(w, h);
-  const step = Math.min(65535, Math.floor((16384 / span) * 256));      // fixed point 8.8
-  const xs = Math.round((16384 - (w * step) / 256) / 2), ys = Math.round((16384 - (h * step) / 256) / 2);
+  // A focus window (c.region) gives its own start (DAC codes) and step (8.8 fixed point).
+  let step, xs, ys;
+  if (c.region) ({ xs, ys, step } = c.region);
+  else {
+    const span = Math.max(w, h);
+    step = Math.min(65535, Math.floor((16384 / span) * 256));
+    xs = Math.round((16384 - (w * step) / 256) / 2); ys = Math.round((16384 - (h * step) / 256) / 2);
+  }
   const dwell = Math.max(0, Math.min(65535, Math.round(c.dwellNs / c.dwellUnitNs)));
   const runs = Math.ceil(n / 65536);
   const buf = new Uint8Array(3 + 13 + runs * 5 + 3 + 1);
@@ -138,7 +143,10 @@ function demoFrame(c, isSingle) {
   const max = bits === 16 ? 65532 : 255;
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
-      const u = (x / w - 0.5) * scale * 12 + demoPhase * 0.05, v = (y / h - 0.5) * scale * 12;
+      // Position in the scan field (-0.5..0.5 of the long side), so a focus window shows its part.
+      const fx = c.region ? (c.region.xs + (x * c.region.step) / 256) / 16384 - 0.5 : (x - w / 2) / Math.max(w, h);
+      const fy = c.region ? (c.region.ys + (y * c.region.step) / 256) / 16384 - 0.5 : (y - h / 2) / Math.max(w, h);
+      const u = fx * scale * 12 + demoPhase * 0.05, v = fy * scale * 12;
       let s = 0.5 + 0.25 * Math.sin(u * 3.1) * Math.cos(v * 2.7) + 0.2 * Math.sin((u * u + v * v) * 1.3);
       const edge = Math.sin(u * 7) * Math.sin(v * 7) > 0.3 ? 0.25 * (1 - blur) : 0;
       s = s + edge + (Math.random() - 0.5) * 0.12;
@@ -174,6 +182,10 @@ onmessage = (ev) => {
     case "start": cfg = m.cfg; running = true; if (demo) demoLoop(); else pump(); break;
     case "stop": running = false; break;
     case "single": single = m.cfg; if (demo) demoLoop(); else pump(); break;
+    // Drop the frames in flight and start again with the current cfg (entering / leaving the window).
+    case "restart":
+      if (!demo && running) { sendBytes([CMD.ABORT, CMD.FLUSH]); pending = []; rxLen = 0; pump(); }
+      break;
     case "abort": running = false; single = null; sendBytes([CMD.ABORT, CMD.FLUSH]); pending = []; rxLen = 0; break;
     case "ext": sendBytes([CMD.EXT | (m.on ? 1 : 0)]); break;
     case "demo":

@@ -92,6 +92,7 @@ hr.faint { border: 0; border-top: 1px solid var(--line); opacity: .6; margin: 6p
 .overlay { position: absolute; inset: 0; pointer-events: none; }
 .scalebar { position: absolute; display: none; flex-direction: column; align-items: center; gap: 3px; color: #fff; font-size: 12px; text-shadow: 0 0 3px #000; }
 .scalebar .bar { height: 4px; background: #fff; box-shadow: 0 0 3px #000; }
+.winbox { position: absolute; display: none; border: 1.5px solid rgba(250, 204, 21, .9); box-shadow: 0 0 0 1px rgba(0, 0, 0, .6); pointer-events: auto; cursor: move; touch-action: none; }
 .crosshair { position: absolute; width: 22px; height: 22px; display: none; }
 .crosshair::before, .crosshair::after { content: ""; position: absolute; background: rgba(56, 189, 248, .8); }
 .crosshair::before { left: 10px; top: 0; width: 2px; height: 22px; }

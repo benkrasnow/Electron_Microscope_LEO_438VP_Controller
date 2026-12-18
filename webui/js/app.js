@@ -9,12 +9,15 @@ const viewer = new Viewer($("canvas"));
 // when the page is opened straight from disk, where file-based workers are blocked.
 const worker = new Worker(URL.createObjectURL(new Blob([`(${obiWorkerMain.toString()})();`], { type: "text/javascript" })));
 let st = null;                 // last status from the box
-let lastFrame = null;          // {w,h,bits,data}
+let lastFrame = null;          // {w,h,bits,data}: last full-field frame (live or photo)
+// Focus window: OBI scans only a rectangle of the field, at its own pixel count, zoom and dwell.
+// cx, cy = window centre as fractions of the full live frame.
+const win = { on: false, cx: 0.5, cy: 0.5, geom: null, shown: null };
 let live = false, capturing = false, resumeLive = false, captureTimer = 0;
 let obiState = { bridge: false, obi: false, demo: false };
 
 // ---------------------------------------------------------------- preferences (this browser)
-const PREF_DEFAULTS = { res: "512x512", speed: "500", photo: "2048x1536", photoDwell: "4000", histLo: 0, histHi: 1,
+const PREF_DEFAULTS = { res: "512x512", speed: "500", photo: "2048x1536", photoDwell: "4000", winPx: "256", winZoom: "4", winDwell: "250", winView: "inset", histLo: 0, histHi: 1,
   dwellUnit: 125, bits: 8, hfw1: 110, focusStepMm: 0.5, fineFocusMm: 0.005, wobPct: 50, stigStep: 8, ctrX: 1, ctrY: 1, extCtrl: false, demo: false, scanExt: true, jog: "0.1" };
 const prefs = Object.assign({}, PREF_DEFAULTS, (() => { try { return JSON.parse(localStorage.getItem("leo.prefs") || "{}"); } catch { return {}; } })());
 const savePrefs = () => { try { localStorage.setItem("leo.prefs", JSON.stringify(prefs)); } catch {} };
@@ -248,15 +251,16 @@ function updateDatabar() {
   $("dbKv").textContent = st ? `${(+st.eht.kvset).toFixed(1)} kV` : "–";
   $("dbWd").textContent = st ? `${st.eo.wd} mm` : "–";
   $("dbVac").textContent = st ? (st.vp.link && st.vp.st >= 7 && st.vp.st <= 11 ? `VP ${Math.round(st.vp.pa)} Pa` : st.vac.torr ? fmtTorr(st.vac.torr) : st.vac.txt) : "–";
-  $("dbDwell").textContent = `${(+prefs.speed / 1000).toPrecision(2)} µs`;
-  $("dbPix").textContent = lastFrame ? `${lastFrame.w}×${lastFrame.h}` : prefs.res.replace("x", "×");
+  $("dbDwell").textContent = `${((win.on ? +prefs.winDwell : +prefs.speed) / 1000).toPrecision(2)} µs`;
+  $("dbPix").textContent = win.on && win.geom ? `${win.geom.w}×${win.geom.h} window` : lastFrame ? `${lastFrame.w}×${lastFrame.h}` : prefs.res.replace("x", "×");
   $("dbDate").textContent = new Date().toLocaleDateString();
   drawScalebar();
 }
 
 function drawScalebar() {
   const sb = $("scalebar");
-  const hfw = hfwMm();
+  const zoomedView = win.on && win.geom && win.shown === "zoomed";
+  const hfw = hfwMm() * (zoomedView ? win.geom.rect.w : 1);
   if (!lastFrame || !isFinite(hfw)) { sb.style.display = "none"; return; }
   const r = viewer.imageRect();
   const target = hfw * 0.2, p = 10 ** Math.floor(Math.log10(target));
@@ -478,14 +482,37 @@ $("slJoy").oninput = (e) => sendLatest("joy", `set stg.joy_gain ${(2 ** +e.targe
 
 // ---------------------------------------------------------------- imaging
 const parseRes = (s) => s.split("x").map(Number);
+// Window geometry in OBI DAC codes. The full live frame uses step S (8.8 fixed point) from
+// xs0/ys0; the window uses S / zoom, at least one DAC code per pixel.
+function winGeom() {
+  const [w, h] = parseRes(prefs.res);
+  const S = Math.min(65535, Math.floor((16384 / Math.max(w, h)) * 256));
+  const fw = (w * S) / 256, fh = (h * S) / 256;                     // full frame extent, codes
+  const xs0 = (16384 - fw) / 2, ys0 = (16384 - fh) / 2;
+  const step = Math.max(256, Math.floor(S / +prefs.winZoom));
+  const zoom = S / step;
+  const ww = Math.max(8, Math.min(+prefs.winPx, Math.floor((fw * 256) / step)));
+  const wh = Math.max(8, Math.min(+prefs.winPx, Math.floor((fh * 256) / step)));
+  const ew = (ww * step) / 256, eh = (wh * step) / 256;              // window extent, codes
+  const xs = Math.round(Math.max(xs0, Math.min(xs0 + fw - ew, xs0 + win.cx * fw - ew / 2)));
+  const ys = Math.round(Math.max(ys0, Math.min(ys0 + fh - eh, ys0 + win.cy * fh - eh / 2)));
+  win.cx = (xs - xs0 + ew / 2) / fw; win.cy = (ys - ys0 + eh / 2) / fh;   // clamped
+  return { w: ww, h: wh, zoom, region: { xs, ys, step },
+           rect: { x: (xs - xs0) / fw, y: (ys - ys0) / fh, w: ew / fw, h: eh / fh } };
+}
 function liveCfg() {
   const [w, h] = parseRes(prefs.res);
+  if (win.on) {
+    const g = win.geom = winGeom();
+    return { w: g.w, h: g.h, bits: +prefs.bits, dwellNs: +prefs.winDwell, dwellUnitNs: +prefs.dwellUnit, extCtrl: prefs.extCtrl,
+             region: g.region, rect: g.rect, win: true, mag: st ? st.eo.mag : 100, focus: st ? st.eo.focus : 2234 };
+  }
   return { w, h, bits: +prefs.bits, dwellNs: +prefs.speed, dwellUnitNs: +prefs.dwellUnit, extCtrl: prefs.extCtrl,
            mag: st ? st.eo.mag : 100, focus: st ? st.eo.focus : 2234 };
 }
 $("selRes").value = prefs.res; $("selSpeed").value = prefs.speed; $("selPhoto").value = prefs.photo; $("selPhotoDwell").value = prefs.photoDwell;
 for (const [id, key] of [["selRes", "res"], ["selSpeed", "speed"], ["selPhoto", "photo"], ["selPhotoDwell", "photoDwell"]])
-  $(id).onchange = (e) => { prefs[key] = e.target.value; savePrefs(); worker.postMessage({ type: "config", cfg: liveCfg() }); updateDatabar(); updatePhotoEst(); };
+  $(id).onchange = (e) => { prefs[key] = e.target.value; savePrefs(); worker.postMessage({ type: "config", cfg: liveCfg() }); updateDatabar(); updatePhotoEst(); winInfo(); placeWinBox(); };
 if (![...$("selPhoto").options].some((o) => o.value === prefs.photo)) $("selPhoto").value = prefs.photo = PREF_DEFAULTS.photo;
 if (![...$("selPhotoDwell").options].some((o) => o.value === prefs.photoDwell)) $("selPhotoDwell").value = prefs.photoDwell = PREF_DEFAULTS.photoDwell;
 
@@ -509,6 +536,73 @@ function updatePhotoEst() {
   $("photoEst").innerHTML = `≈ <b>${fmtDur(photoSeconds())}</b> per frame · ${(w * h / 1e6).toFixed(1)} Mpx · ${mb >= 10 ? Math.round(mb) : mb.toFixed(1)} MB 16-bit`;
 }
 updatePhotoEst();
+
+// ---------------------------------------------------------------- focus window
+function winInfo() {
+  const g = winGeom(), u = +prefs.dwellUnit || 125;
+  const t = (g.w * g.h * Math.max(1, Math.round(+prefs.winDwell / u)) * u) / 1e6;
+  $("winInfo").textContent = `${g.w}×${g.h} · ${+g.zoom.toFixed(1)}× · ≈ ${t < 10 ? t.toFixed(1) : Math.round(t)} ms/frame`;
+  $("winInfo").title = g.zoom < +prefs.winZoom - 0.01 ? `Zoom limited to ${g.zoom.toFixed(1)}×: one DAC code per pixel. Raise the magnification instead.` : "Scan time per window frame (pixels × dwell)";
+}
+function placeWinBox() {
+  const box = $("winBox");
+  if (!win.on || !win.geom || win.shown === "zoomed" || !lastFrame) { box.style.display = "none"; return; }
+  const r = viewer.imageRect(), q = win.geom.rect;
+  Object.assign(box.style, { display: "block", left: `${r.x + q.x * r.w}px`, top: `${r.y + q.y * r.h}px`, width: `${q.w * r.w}px`, height: `${q.h * r.h}px` });
+}
+function setWin(on) {
+  win.on = on;
+  $("btnWin").classList.toggle("on", on);
+  $("btnWin").textContent = on ? "◫ Window on" : "◫ Focus window";
+  if (!on) {
+    win.geom = null; win.shown = null;
+    viewer.clearOverlay();
+    if (lastFrame) viewer.setFrame(lastFrame.w, lastFrame.h, lastFrame.bits, lastFrame.data);
+  }
+  worker.postMessage({ type: "config", cfg: liveCfg() });
+  if (on && !live) startLive(); else worker.postMessage({ type: "restart" });
+  placeWinBox(); updateDatabar(); winInfo();
+}
+function winChanged() {
+  worker.postMessage({ type: "config", cfg: liveCfg() });
+  if (win.on && win.geom) viewer.moveOverlay(win.geom.rect);
+  placeWinBox(); updateDatabar(); winInfo();
+}
+$("btnWin").onclick = () => setWin(!win.on);
+for (const [id, key] of [["selWinPx", "winPx"], ["selWinZoom", "winZoom"], ["selWinDwell", "winDwell"], ["selWinView", "winView"]]) {
+  if (![...$(id).options].some((o) => o.value === prefs[key])) prefs[key] = PREF_DEFAULTS[key];
+  $(id).value = prefs[key];
+  $(id).onchange = (e) => {
+    prefs[key] = e.target.value; savePrefs();
+    if (key === "winView" && win.on) {
+      win.shown = null; viewer.clearOverlay();
+      if (prefs.winView === "inset" && lastFrame) viewer.setFrame(lastFrame.w, lastFrame.h, lastFrame.bits, lastFrame.data);
+    }
+    winChanged();
+    if (win.on && (key === "winZoom" || key === "winPx" || key === "winDwell")) worker.postMessage({ type: "restart" });
+  };
+}
+// Drag the window box to move it (inset view).
+$("winBox").addEventListener("pointerdown", (e) => {
+  if (e.button !== 0) return;
+  e.preventDefault(); e.stopPropagation();
+  const box = $("winBox"), r = viewer.imageRect(), x0 = e.clientX, y0 = e.clientY, cx0 = win.cx, cy0 = win.cy;
+  box.setPointerCapture(e.pointerId);
+  const move = (ev) => { win.cx = cx0 + (ev.clientX - x0) / r.w; win.cy = cy0 + (ev.clientY - y0) / r.h; winChanged(); };
+  const up = () => { box.removeEventListener("pointermove", move); box.removeEventListener("pointerup", up); box.removeEventListener("pointercancel", up); };
+  box.addEventListener("pointermove", move); box.addEventListener("pointerup", up); box.addEventListener("pointercancel", up);
+});
+// Shift+click on the image moves the window there.
+$("viewport").addEventListener("click", (e) => {
+  if (!win.on || !e.shiftKey || !lastFrame || win.shown === "zoomed") return;
+  const r = viewer.imageRect(), b = $("canvas").getBoundingClientRect();
+  win.cx = (e.clientX - b.left - r.x) / r.w; win.cy = (e.clientY - b.top - r.y) / r.h; winChanged();
+});
+addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && win.on && !/INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName || "")) setWin(false);
+});
+new ResizeObserver(() => placeWinBox()).observe($("viewport"));
+winInfo();
 
 async function startLive() {
   if (prefs.scanExt && st && st.eo.mode !== "external") await send("scan ext").catch(() => {});
@@ -638,13 +732,26 @@ let fpsCount = 0;
 worker.onmessage = async (ev) => {
   const m = ev.data;
   if (m.type === "frame") {
-    lastFrame = { w: m.w, h: m.h, bits: m.bits, data: m.data };
-    viewer.setFrame(m.w, m.h, m.bits, m.data);
-    computeHist(lastFrame);
+    const f = { w: m.w, h: m.h, bits: m.bits, data: m.data };
+    if (m.meta && m.meta.win) {
+      if (!win.on) return;                                 // stale frame from before leaving the window
+      if (prefs.winView === "zoomed" || !lastFrame) { viewer.clearOverlay(); viewer.setFrame(m.w, m.h, m.bits, m.data); }
+      else {
+        if (win.shown !== "inset") viewer.setFrame(lastFrame.w, lastFrame.h, lastFrame.bits, lastFrame.data);
+        viewer.setOverlay(m.w, m.h, m.bits, m.data, m.meta.rect);
+      }
+      win.shown = prefs.winView === "zoomed" || !lastFrame ? "zoomed" : "inset";
+      placeWinBox();
+    } else {
+      lastFrame = f;
+      if (!win.on) viewer.clearOverlay();
+      if (!win.on || win.shown === "inset") viewer.setFrame(m.w, m.h, m.bits, m.data);
+    }
+    computeHist(f);
     drawHist();
     $("empty").style.display = "none";
     fpsCount++;
-    $("obiLast").textContent = `${m.w}×${m.h}, ${m.bits} bit, ${m.ms.toFixed(0)} ms`;
+    $("obiLast").textContent = `${m.w}×${m.h}${m.meta && m.meta.win ? " window" : ""}, ${m.bits} bit, ${m.ms.toFixed(0)} ms`;
     updateDatabar();
     if (m.single) await saveCapture(m);
   } else if (m.type === "single-failed") {
@@ -707,15 +814,21 @@ $("viewport").addEventListener("wheel", (e) => {
     sendLatest("stig", `stig ${st.eo.stigx} ${st.eo.stigy}`);
   } else {
     // Focus = WD; the step shrinks with magnification (depth of field). Wheel up = shorter WD.
-    const step = Math.max(0.001, +prefs.focusStepMm * 100 / Math.max(st.eo.mag, 1));
+    // In the focus window the step also shrinks with the window zoom.
+    const zm = win.on && win.geom ? win.geom.zoom : 1;
+    const step = Math.max(0.001, +prefs.focusStepMm * 100 / Math.max(st.eo.mag * zm, 1));
     setFocusWd(st.eo.wd - n * step);
   }
 }, { passive: false });
 $("viewport").addEventListener("dblclick", (e) => {
   if (!st || !lastFrame) return;
   const r = viewer.imageRect(), b = $("canvas").getBoundingClientRect();
-  const fx = (e.clientX - b.left - r.x) / r.w - 0.5, fy = (e.clientY - b.top - r.y) / r.h - 0.5;
+  let fx = (e.clientX - b.left - r.x) / r.w - 0.5, fy = (e.clientY - b.top - r.y) / r.h - 0.5;
   if (Math.abs(fx) > 0.5 || Math.abs(fy) > 0.5) return;
+  if (win.on && win.geom && win.shown === "zoomed") {       // zoomed window: map back to the full field
+    const q = win.geom.rect;
+    fx = q.x + (fx + 0.5) * q.w - 0.5; fy = q.y + (fy + 0.5) * q.h - 0.5;
+  }
   const hfw = hfwMm(), dx = fx * hfw * +prefs.ctrX, dy = fy * hfw * (lastFrame.h / lastFrame.w) * +prefs.ctrY;
   const ch = $("crosshair");
   ch.style.display = "block"; ch.style.left = `${e.clientX - b.left - 11}px`; ch.style.top = `${e.clientY - b.top - 11}px`;
@@ -847,7 +960,7 @@ const bindPref = (id, key, num = true, ev = "change") => {
   el.addEventListener(ev, () => {
     prefs[key] = el.type === "checkbox" ? el.checked : num ? +el.value : el.value;
     savePrefs();
-    worker.postMessage({ type: "config", cfg: liveCfg() }); updatePhotoEst();
+    worker.postMessage({ type: "config", cfg: liveCfg() }); updatePhotoEst(); winInfo();
     updateDatabar();
   });
 };

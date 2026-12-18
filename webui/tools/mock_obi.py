@@ -17,21 +17,37 @@ _cache = {}
 PACE_NS = 125          # simulated time per dwell count (--pace 0: as fast as possible)
 
 
-def pattern(w, h, mode):
-    """Synthetic frame as wire bytes, built once per size and mode."""
-    key = (w, h, mode)
+def pattern(region, mode):
+    """Synthetic frame as wire bytes, built once per region and mode. Pixel values depend on the
+    DAC position (x = x_start + i * step), so a sub-region shows its part of the field."""
+    key = (region, mode)
     if key not in _cache:
-        px = []
-        for y in range(h):
-            for x in range(w):
-                v = 0.5 + 0.3 * math.sin(x * 0.05) * math.cos(y * 0.04) + random.uniform(-0.08, 0.08)
-                px.append(max(0, min(16383, int(v * 16383))))
-        if mode == 0:
-            _cache[key] = struct.pack(f">{len(px)}H", *[p << 2 for p in px])
-        elif mode == 1:
-            _cache[key] = bytes(p >> 6 for p in px)
-        else:
-            _cache[key] = b""
+        if len(_cache) > 64:
+            _cache.clear()
+        xs, w, xstep, ys, h, ystep = region
+        try:
+            import numpy as np
+            x = xs + np.arange(w) * (xstep / 256)
+            y = ys + np.arange(h) * (ystep / 256)
+            X, Y = np.meshgrid(x, y)
+            v = 0.5 + 0.3 * np.sin(X * 0.003) * np.cos(Y * 0.0025)
+            v += 0.15 * ((np.floor(X / 512) + np.floor(Y / 512)) % 2)            # 512-code checkerboard
+            v += np.random.uniform(-0.05, 0.05, v.shape)
+            px = np.clip(v * 0.8 * 16383, 0, 16383).astype(np.uint16)
+            _cache[key] = (px << 2).astype(">u2").tobytes() if mode == 0 else (px >> 6).astype(np.uint8).tobytes() if mode == 1 else b""
+        except ImportError:
+            px = []
+            for j in range(h):
+                for i in range(w):
+                    X, Y = xs + i * xstep / 256, ys + j * ystep / 256
+                    v = 0.5 + 0.3 * math.sin(X * 0.003) * math.cos(Y * 0.0025) + 0.15 * ((int(X // 512) + int(Y // 512)) % 2)
+                    px.append(max(0, min(16383, int(v * 0.8 * 16383))))
+            if mode == 0:
+                _cache[key] = struct.pack(f">{len(px)}H", *[p << 2 for p in px])
+            elif mode == 1:
+                _cache[key] = bytes(p >> 6 for p in px)
+            else:
+                _cache[key] = b""
     return _cache[key]
 
 
@@ -68,9 +84,9 @@ async def session(reader, writer):
                 elif kind == 0xC:
                     length, dwell = struct.unpack(">HH", c[1:])
                     count = length + 1
-                    img = pattern(region[1], region[4], mode)
+                    img = pattern(region, mode)
                     bpp = 2 if mode == 0 else (1 if mode == 1 else 0)
-                    shift = (frame * 7 % region[1]) * bpp            # drift the pattern sideways
+                    shift = 0
                     start = (pos * bpp + shift) % max(len(img), 1)
                     need = count * bpp
                     while need > 0 and img:                         # copy with wrap-around
