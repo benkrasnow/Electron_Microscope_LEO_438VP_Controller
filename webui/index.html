@@ -36,7 +36,7 @@
       <div class="overlay" id="overlay">
         <div class="scalebar" id="scalebar"><div class="bar"></div><span></span></div>
         <div class="crosshair" id="crosshair"></div>
-        <div class="winbox" id="winBox" title="Focus window: drag to move · Shift+click the image to place it · Esc to leave"></div>
+        <div class="winbox" id="winBox" title="Focus window: drag to move, drag a corner to resize · Shift+click the image to place it · Esc to leave"><i data-c="nw"></i><i data-c="ne"></i><i data-c="sw"></i><i data-c="se"></i></div>
       </div>
       <div class="empty" id="empty">
         <div class="emptybox">
@@ -45,7 +45,7 @@
           <p id="emptyMsg">Start the bridge and the OBI applet, then press <b>Live</b>.</p>
         </div>
       </div>
-      <div class="hint" id="hint">Wheel: focus · Ctrl+wheel: magnification · Alt / Shift+wheel: stigmator X / Y · Double-click: centre · Focus window: drag the box, Shift+click to place, Esc to leave</div>
+      <div class="hint" id="hint">Wheel: focus · Ctrl+wheel: magnification · Alt / Shift+wheel: stigmator X / Y · Double-click: centre · Focus window: drag the box or its corners, Shift+click to place, Esc to leave</div>
     </div>
 
     <div class="obibar">
@@ -55,12 +55,8 @@
           <button data-scan="live" class="primary" id="btnLive">▶ Live</button>
           <button data-scan="freeze" id="btnFreeze">❚❚ Freeze</button>
         </div>
-        <label class="tool">Speed
+        <label class="tool">Dwell
           <select id="selSpeed">
-            <option value="125">Fast</option>
-            <option value="500" selected>Normal</option>
-            <option value="2000">Slow</option>
-            <option value="8000">Very slow</option>
           </select>
         </label>
         <label class="tool">Resolution
@@ -77,29 +73,15 @@
       <div class="obigroup">
         <div class="obihead">Focus window</div>
         <button id="btnWin" class="toggle" title="Scan only part of the field, faster and finer, for focus and stigmator">◫ Focus window</button>
-        <label class="tool">Pixels
+        <label class="tool" title="Pixels along the long side of the window">Pixels
           <select id="selWinPx">
             <option value="128">128²</option>
             <option value="256" selected>256²</option>
             <option value="512">512²</option>
           </select>
         </label>
-        <label class="tool">Zoom
-          <select id="selWinZoom">
-            <option value="1">1×</option>
-            <option value="2">2×</option>
-            <option value="4" selected>4×</option>
-            <option value="8">8×</option>
-            <option value="16">16×</option>
-          </select>
-        </label>
         <label class="tool">Dwell
           <select id="selWinDwell">
-            <option value="125">0.125 µs</option>
-            <option value="250" selected>0.25 µs</option>
-            <option value="500">0.5 µs</option>
-            <option value="1000">1 µs</option>
-            <option value="2000">2 µs</option>
           </select>
         </label>
         <label class="tool">View
