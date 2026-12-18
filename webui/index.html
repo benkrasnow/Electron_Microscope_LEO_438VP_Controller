@@ -20,7 +20,7 @@
   <div class="activity" id="activity"></div>
   <div class="links">
     <button class="warn" id="btnInit" hidden title="Send the start-up sequence to the control boards that were power-cycled">Initialize boards</button>
-    <button class="linkbtn" id="btnBox" title="Control box (USB)"><span class="dot"></span>Control box</button>
+    <button class="linkbtn" id="btnBox" title="Control box (through the bridge)"><span class="dot"></span>Control box</button>
     <span class="linkbtn static" id="lnkObi" title="Open Beam Interface via the local bridge"><span class="dot"></span>OBI</span>
     <span class="clock" id="clock"></span>
     <button class="ghost" id="btnDevJump" title="Developer tools">Developer</button>
@@ -396,7 +396,7 @@
 </dialog>
 <div class="toast" id="toast"></div>
 
-<script src="js/teensy.js"></script>
+<script src="js/box.js"></script>
 <script src="js/viewer.js"></script>
 <script src="js/tiff.js"></script>
 <script src="js/obi-worker.js"></script>

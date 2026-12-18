@@ -3,7 +3,9 @@
 // WebGL display, and the developer tools.
 
 const $ = (id) => document.getElementById(id);
-const box = new Teensy();
+// The page needs the bridge (it owns the control box and relays OBI): served by it, same host.
+const served = location.protocol.startsWith("http");
+const box = new BoxClient(served ? `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api` : "ws://localhost:8438/api");
 const viewer = new Viewer($("canvas"));
 // The worker is built from in-page code (obi-worker.js defines obiWorkerMain), so it also runs
 // when the page is opened straight from disk, where file-based workers are blocked.
@@ -79,13 +81,26 @@ async function confirmDlg(title, text, okText = "Confirm") {
 }
 
 // ---------------------------------------------------------------- control box connection
+// The bridge owns the USB port. The button releases it (so another program, e.g. a firmware
+// upload, can open it) or asks the bridge to connect again.
 $("btnBox").onclick = async () => {
-  if (!box.supported) { toast("This browser has no Web Serial: use Chrome or Edge"); return; }
-  if (box.connected) { if (await confirmDlg("Disconnect the control box?", "The microscope keeps running; only this page stops watching it.", "Disconnect")) box.close(); return; }
-  try { await box.choose(); } catch (e) { if (e.name !== "NotFoundError") toast(e.message); }
+  if (!box.bridgeUp) { toast("The bridge is not running: start python webui/bridge.py"); return; }
+  if (box.connected) {
+    if (await confirmDlg("Release the control box?", "The bridge closes its USB port, for every page and script, so another program can use it. The microscope keeps running.", "Release")) box.release();
+    return;
+  }
+  box.reconnect();
 };
+function boxChip() {
+  const i = box.info();
+  chip($("btnBox"), box.connected ? "ok" : i.bridge && i.box === "searching" ? "warn" : "bad");
+  $("btnBox").title = !i.bridge ? "Bridge not running (python webui/bridge.py)" :
+    box.connected ? `Control box via the bridge: ${i.msg}. Click to release the USB port.` :
+    i.box === "off" ? "Released: click to connect again" : `Control box: ${i.box}${i.msg ? " - " + i.msg : ""}`;
+}
+box.addEventListener("bridge", () => { boxChip(); render(); });
 box.addEventListener("link", (e) => {
-  chip($("btnBox"), e.detail.connected ? "ok" : "bad");
+  boxChip();
   if (e.detail.connected) onBoxConnected();
   else { st = null; render(); }
 });
@@ -119,7 +134,9 @@ function render() {
   if (!st) {
     for (const id of ["chipVacTxt", "chipBeamTxt", "chipModeTxt"]) $(id).textContent = "–";
     for (const id of ["chipVac", "chipBeam"]) chip($(id), null);
-    $("activity").textContent = box.connected ? "" : "Connect the control box (button at the top right)";
+    $("activity").textContent = !box.bridgeUp ? "Bridge not running: start python webui/bridge.py, then reload" :
+      box.connected ? "" : box.boxState === "off" ? "Control box released: click Control box to connect" :
+      `Control box ${box.boxState}${box.boxMsg ? ": " + box.boxMsg : ""}`;
     return;
   }
   const { vac, vp, eht, stg, eo, sys } = st;
@@ -1004,11 +1021,11 @@ $("btnObiAbort").onclick = () => { stopLive(); worker.postMessage({ type: "abort
 // ---------------------------------------------------------------- start
 window.leo = { box, viewer, worker, prefs };   // for the browser console
 // Served by the bridge: same host. Opened from disk: the bridge on its default port.
-const obiUrl = location.protocol.startsWith("http") ? `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/obi` : "ws://localhost:8438/obi";
+const obiUrl = served ? `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/obi` : "ws://localhost:8438/obi";
 worker.postMessage({ type: "connect", url: obiUrl });
 if (prefs.demo) worker.postMessage({ type: "demo", on: true });
 updateScanButtons();
 render();
-if (!box.supported) { $("btnBox").title = "This browser has no Web Serial: open the page in Chrome or Edge"; chip($("btnBox"), "bad"); toast($("btnBox").title); }
-else { box.watchUnplug(); chip($("btnBox"), "bad"); }       // connects only from the Control box button
+boxChip();
+if (!served) toast("Open the page from the bridge, http://localhost:8438 (opened from disk it cannot reach the bridge)");
 })();

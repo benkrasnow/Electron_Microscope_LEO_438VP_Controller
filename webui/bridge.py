@@ -1,10 +1,23 @@
-"""LEO 438VP web UI bridge.
+"""LEO 438VP web UI bridge: the SEM server.
 
-Serves the page in this folder at http://localhost:8438/ and relays a WebSocket at /obi to the
-Open Beam Interface applet's TCP endpoint (glasgow ... obi, default localhost:2224). Browsers cannot
-open raw TCP sockets; this is the only thing the bridge does besides serving files.
+Owns the control box (Teensy, USB serial) and relays the Open Beam Interface applet, and serves
+the page at http://localhost:8438/. Pages, scripts and (later) the MCP server are its clients.
 
-Standard library only (Python 3.8+):  python bridge.py [--port 8438] [--obi-host localhost] [--obi-port 2224]
+    python bridge.py [--port 8438] [--obi-host localhost] [--obi-port 2224]
+                     [--box-serial <USB serial no.> | --box-port COM3 | --no-box]
+
+Needs pyserial for the control box (pip install pyserial); without it only imaging works.
+Listens on 127.0.0.1 only, and refuses requests whose Host or Origin is not this server.
+
+WebSocket /api (control box; same commands and JSON lines as firmware/PROTOCOL.md):
+  client->bridge: {"id":12,"cmd":"beam on"}            one command; the reply comes back with "r":12
+                  {"op":"box","on":false|true}          release the serial port / connect again
+  bridge->client: the box's JSON lines (st, ev, tr, hello, set, replies)
+                  {"t":"bridge","box":"connected"|"searching"|"down"|"off","port":..,"sn":..,"msg":..}
+HTTP:
+  GET  /api/status      last status object (404 when the box is not connected)
+  GET  /api/box         bridge / box state
+  POST /api/cmd         body: one command line (text/plain) or {"cmd":"..."}; returns the reply
 
 WebSocket /obi:
   binary messages   = raw OBI command / data bytes, relayed unchanged in both directions
@@ -20,6 +33,8 @@ import mimetypes
 import os
 import struct
 import sys
+
+from box_link import ApiClient, BoxLink
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
@@ -182,6 +197,67 @@ async def handle(reader, writer, args):
             hdrs[k.strip().lower()] = v.strip()
     path = path.split("?", 1)[0]
 
+    # Only this server's own pages and local programs: a web page from elsewhere must not be able
+    # to drive the microscope (cross-site requests carry its Origin; DNS rebinding a foreign Host).
+    host = hdrs.get("host", "").lower()
+    origin = hdrs.get("origin", "")
+    ok_hosts = {f"localhost:{args.port}", f"127.0.0.1:{args.port}"}
+    if host not in ok_hosts or (origin and origin.lower() not in {f"http://{h}" for h in ok_hosts}):
+        writer.write(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n")
+        await writer.drain()
+        writer.close()
+        return
+
+    def reply_json(code, obj):
+        body = json.dumps(obj).encode()
+        writer.write((f"HTTP/1.1 {code}\r\nContent-Type: application/json\r\nContent-Length: {len(body)}\r\n"
+                      "Cache-Control: no-cache\r\nConnection: close\r\n\r\n").encode() + body)
+
+    if path == "/api" and hdrs.get("upgrade", "").lower() == "websocket":
+        key = hdrs.get("sec-websocket-key", "")
+        acc = base64.b64encode(hashlib.sha1((key + WS_GUID).encode()).digest()).decode()
+        writer.write(("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                      f"Sec-WebSocket-Accept: {acc}\r\n\r\n").encode())
+        await writer.drain()
+        try:
+            await ApiClient(WebSocket(reader, writer), args.box).run()
+        except (asyncio.IncompleteReadError, ConnectionError):
+            pass
+        writer.close()
+        return
+
+    if path.startswith("/api/"):
+        box = args.box
+        if path == "/api/status" and method == "GET":
+            if box.status:
+                body = box.status.encode()
+                writer.write((f"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {len(body)}\r\n"
+                              "Cache-Control: no-cache\r\nConnection: close\r\n\r\n").encode() + body)
+            else:
+                reply_json("404 Not Found", dict(box.info(), err="no status: control box not connected"))
+        elif path == "/api/box" and method == "GET":
+            reply_json("200 OK", box.info())
+        elif path == "/api/cmd" and method == "POST":
+            try:
+                n = int(hdrs.get("content-length", "0"))
+                raw = (await reader.readexactly(n)).decode("utf-8", "replace") if n else ""
+            except (ValueError, asyncio.IncompleteReadError):
+                raw = ""
+            text = raw
+            if raw.lstrip().startswith("{"):
+                try:
+                    text = json.loads(raw).get("cmd", "")
+                except ValueError:
+                    text = ""
+            r = await box.send(text)
+            r.pop("r", None)
+            reply_json("200 OK", r)
+        else:
+            reply_json("404 Not Found", {"err": "unknown API path"})
+        await writer.drain()
+        writer.close()
+        return
+
     if path == "/obi" and hdrs.get("upgrade", "").lower() == "websocket":
         key = hdrs.get("sec-websocket-key", "")
         acc = base64.b64encode(hashlib.sha1((key + WS_GUID).encode()).digest()).decode()
@@ -201,7 +277,7 @@ async def handle(reader, writer, args):
     else:
         rel = "index.html" if path in ("/", "") else path.lstrip("/")
         full = os.path.realpath(os.path.join(ROOT, rel))
-        if not full.startswith(ROOT + os.sep) or not os.path.isfile(full) or os.path.basename(full) == "bridge.py":
+        if not full.startswith(ROOT + os.sep) or not os.path.isfile(full) or full.endswith(".py"):
             writer.write(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n")
         else:
             with open(full, "rb") as f:
@@ -218,10 +294,22 @@ async def main():
     ap.add_argument("--port", type=int, default=8438, help="HTTP port for the page (default 8438)")
     ap.add_argument("--obi-host", default="localhost", help="OBI applet TCP host")
     ap.add_argument("--obi-port", type=int, default=2224, help="OBI applet TCP port (default 2224)")
+    ap.add_argument("--box-serial", help="USB serial number of the control-box Teensy (skips the search)")
+    ap.add_argument("--box-port", help="serial port of the control box, e.g. COM3 (skips the search)")
+    ap.add_argument("--no-box", action="store_true", help="do not open the control box (imaging only)")
     args = ap.parse_args()
+
+    def log(msg):
+        print(msg)
+        sys.stdout.flush()
+
+    args.box = BoxLink(port=args.box_port, serial_number=args.box_serial, enabled=not args.no_box, log=log)
     server = await asyncio.start_server(lambda r, w: handle(r, w, args), "127.0.0.1", args.port)
-    print(f"LEO 438VP UI: http://localhost:{args.port}/   (OBI relay -> {args.obi_host}:{args.obi_port})")
-    sys.stdout.flush()
+    log(f"LEO 438VP UI: http://localhost:{args.port}/   (OBI relay -> {args.obi_host}:{args.obi_port})")
+    if args.box.msg and not args.box.enabled:
+        log(f"control box: {args.box.msg}")
+    asyncio.ensure_future(args.box.run())
+    asyncio.ensure_future(args.box.reap())
     async with server:
         await server.serve_forever()
 

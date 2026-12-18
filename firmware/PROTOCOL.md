@@ -1,11 +1,11 @@
 # LEO 438VP control box: USB protocol (version 1)
 
-The Teensy 4.0 enumerates as a USB CDC serial port (`USB type: Serial`). Baud rate settings are ignored. It is meant for a Chromium page using Web Serial (`navigator.serial`), and it can also be driven from any terminal.
+The Teensy 4.0 enumerates as a USB CDC serial port (`USB type: Serial`). Baud rate settings are ignored. It is opened by the web UI's bridge (`webui/bridge.py`), which shares it with pages and scripts (`webui/README.md`, Bridge API), and it can also be driven from any terminal.
 
 - **PC → box:** one command per line (ASCII, LF or CR), with words separated by spaces.
 - **Box → PC:** one JSON object per line (LF).
 
-The box sends only while the port is open, which means DTR is asserted. Web Serial asserts DTR on `open()`.
+The box sends only while the port is open, which means DTR is asserted (the bridge asserts DTR on open). Its `hello` line on every connection is how the bridge recognises the box among other Teensies.
 
 The box never waits for the PC. If the USB buffer is full, it drops output and counts the loss (`sys.drops` in the status). Unplugging the cable, closing the page or stalling the PC therefore has no effect on control or safety. On every (re)connection the box sends a `hello` line and restarts telemetry, so the page can simply reconnect.
 

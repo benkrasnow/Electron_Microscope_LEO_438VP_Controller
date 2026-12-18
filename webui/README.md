@@ -1,10 +1,10 @@
 # LEO 438VP web control page
 
-This is the operator interface for the microscope. It runs in **Chrome or Edge** and uses three connections:
+This is the operator interface for the microscope. It runs in **Chrome or Edge**. The bridge (`bridge.py`) is the SEM server: it owns the control box's USB port and relays OBI, and the page, Python scripts (`leo_client.py`) and, later, the MCP server are all its clients.
 
 | Connection | Path | API |
 |---|---|---|
-| Control box (Teensy) | USB serial, protocol in `../firmware/PROTOCOL.md` | Web Serial |
+| Control box (Teensy) | WebSocket `/api` → `bridge.py` → USB serial, protocol in `../firmware/PROTOCOL.md` | WebSocket |
 | Imaging (OBI / Glasgow) | WebSocket `/obi` → `bridge.py` → OBI applet TCP socket (default `localhost:2224`) | WebSocket + Web Worker |
 | Display | 8- or 16-bit frames drawn as WebGL2 textures | WebGL2 |
 
@@ -15,13 +15,32 @@ This is the operator interface for the microscope. It runs in **Chrome or Edge**
    ```
    python webui/bridge.py
    ```
-   It needs only the Python standard library. Options: `--port 8438`, `--obi-host`, `--obi-port 2224`.
-3. Open the page in Chrome or Edge, either way:
-   - **http://localhost:8438** (served by the bridge). Recommended.
-   - `index.html` opened straight from disk. This also works, using plain scripts and a worker built in-page, and imaging reaches the bridge at `ws://localhost:8438`. 
-4. Click **Control box** in the top bar and pick the Teensy. The page never connects by itself (not on load, not when a USB device is plugged in), because another Teensy on the PC could be picked up by mistake. After a reload, an unplug or a disconnect, click **Control box** again.
+   It needs pyserial for the control box (`pip install pyserial`); without it only imaging works. Options: `--port 8438`, `--obi-host`, `--obi-port 2224`, `--box-serial <USB serial number>` or `--box-port COM3` (skip the search), `--no-box` (imaging only). Its console reports the control box and OBI connecting and dropping.
+3. Open **http://localhost:8438** in Chrome or Edge. The page must come from the bridge: opened from disk, the bridge refuses it.
 
-The bridge relays bytes and does nothing else. The OBI applet serves one client at a time (a new connection drops the old one), so only one open page gets the imaging link: another page shows "OBI is in use by another open page" and connects once that page is closed. The control-box functions work without it; only imaging needs it.
+**How the bridge finds the control box.** At start-up, and whenever it is unplugged or restarts, the bridge opens each Teensy (PJRC) serial port and listens for the box's `hello` line, which it sends as soon as a port is opened. It sends nothing while it looks, so another Teensy on the PC (the serial logger) never gets a byte. A port that stays silent three times is left alone until it is unplugged or the bridge restarts. The console prints the box's USB serial number; pass it as `--box-serial` to skip the search. The **Control box** button in the page shows the link: green connected, amber searching, red down or released. Clicking it releases the USB port (for every page and script) so that another program can open it, or connects again. Release it, or send `bootloader` first, before a firmware upload from the Arduino IDE.
+
+**Several clients at once.** Any number of pages and scripts can be connected. They all see the same status and events; their commands go to the box one at a time, each reply only to its sender. The OBI applet serves one client at a time (a new connection drops the old one), so only one open page gets the imaging link: another page shows "OBI is in use by another open page" and connects once that page is closed.
+
+**Security.** The bridge listens on 127.0.0.1 only, and refuses any request whose Host or Origin is not the bridge itself, so a web page from another site cannot drive the microscope through it. Every command still goes through the box's interlocks.
+
+## Bridge API (scripts, MCP)
+
+| Endpoint | Use |
+|---|---|
+| WebSocket `/api` | send `{"id":12,"cmd":"mag 2000"}`, get the reply with `"r":12`; receive every status (`st`), event (`ev`), trace (`tr`) line; `{"op":"box","on":false}` releases the port, `true` connects again; `{"t":"bridge","box":...}` reports the box link |
+| `GET /api/status` | the latest status object (404 while the box is not connected) |
+| `GET /api/box` | bridge state: `box` = `connected` / `searching` / `down` / `off`, `port`, `sn` |
+| `POST /api/cmd` | body: one command line, or `{"cmd":"..."}`; returns the reply (`ok`, `err`, data) |
+
+`leo_client.py` wraps the HTTP part for Python (standard library only):
+```python
+from leo_client import Leo
+leo = Leo()
+leo.cmd("mag 2000")                                     # raises LeoError with the interlock on a refusal
+leo.wait(lambda s: s["eht"]["beam"] == "on", timeout=60)
+```
+Or from a shell: `python webui/leo_client.py status`, `python webui/leo_client.py "get btn.3"`. Image capture through the API comes with the job runner (the bridge will then acquire from OBI itself).
 
 ## Operator page
 
@@ -71,11 +90,13 @@ Page preferences are kept in the browser (`localStorage`). Machine settings live
 
 | File | Content |
 |---|---|
-| `bridge.py` | static file server + WebSocket ↔ TCP relay (standard library only) |
+| `bridge.py` | SEM server: page files, `/api` (control box), `/obi` relay |
+| `box_link.py` | bridge's control-box link: finds the box, owns the serial port, shares it between clients (pyserial) |
+| `leo_client.py` | Python client for the bridge API |
 | `index.html`, `css/app.css` | layout and styling |
 | `js/app.js` | page logic: status rendering, controls, imaging, developer tools |
 | (all scripts) | plain scripts, not ES modules, so the page also runs from `file://` |
-| `js/teensy.js` | Web Serial client for the control box (command ids, replies, telemetry, unplug detection; connects only when the user picks a port) |
+| `js/box.js` | control-box client over the bridge's `/api` WebSocket (command ids, replies, telemetry, bridge / box link state) |
 | `js/obi-worker.js` | Web Worker (started from a Blob of `obiWorkerMain`): OBI binary protocol (Synchronize / RasterRegion / RasterPixelRun / Flush), frame parsing with sync-cookie checks, demo source |
 | `js/viewer.js` | WebGL2 display (8-bit and 16-bit textures, black / white levels applied in the shader) |
 | `js/tiff.js` | 8/16-bit TIFF writer |
@@ -86,7 +107,7 @@ Page preferences are kept in the browser (`localStorage`). Machine settings live
 - Page → worker → bridge → `mock_obi.py` → frames. 512² 8-bit and 1024² 16-bit, zero resyncs.
 - Unpaced throughput: **~75 fps of 1024×1024 16-bit (~150 MB/s)** through the bridge, worker and WebGL display. That is several times what the Glasgow's USB 2.0 link delivers, so neither the browser nor the bridge limits the frame rate.
 - Status rendering, using a status line from the real control box.
-- Not yet tested: Web Serial with the real box in Chrome (the built-in preview browser has no serial chooser), and the real OBI applet.
+- 2026-12-18: bridge `/api` with the real control box on COM3 (search by `hello`, `--box-serial`, status, commands, `list`, release / reconnect, page reconnecting to a restarted bridge, foreign Origin refused), `leo_client.py`, and imaging with the real OBI applet.
 
 ## Assumptions to check on the real OBI
 
