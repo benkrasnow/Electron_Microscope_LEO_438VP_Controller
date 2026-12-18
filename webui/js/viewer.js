@@ -25,10 +25,6 @@ class Viewer {
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
     this.tex = gl.createTexture();
     this.w = 0; this.h = 0; this.bits = 8;
-    // Focus window: a second image drawn over the main one, at a rectangle given as fractions
-    // (x, y, w, h) of the main image.
-    this.otex = gl.createTexture();
-    this.ov = null;                 // {w, h, bits, rect}
     this.lo = 0; this.hi = 1; this.gamma = 1;
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
     new ResizeObserver(() => this.draw()).observe(canvas);
@@ -69,13 +65,14 @@ class Viewer {
     this.draw();
   }
 
-  setOverlay(w, h, bits, data, rect) {
-    this.upload(this.otex, w, h, bits, data);
-    this.ov = { w, h, bits, rect };
+  // Replace a block of the displayed image (focus window painted in place).
+  subImage(x, y, w, h, bits, data) {
+    const gl = this.gl;
+    gl.bindTexture(gl.TEXTURE_2D, this.tex);
+    if (bits === 16) gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y, w, h, gl.RED_INTEGER, gl.UNSIGNED_SHORT, new Uint16Array(data));
+    else gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y, w, h, gl.RED, gl.UNSIGNED_BYTE, new Uint8Array(data));
     this.draw();
   }
-  moveOverlay(rect) { if (this.ov) { this.ov.rect = rect; this.draw(); } }
-  clearOverlay() { if (this.ov) { this.ov = null; this.draw(); } }
 
   setWindow(lo, hi, gamma = 1) { this.lo = lo; this.hi = hi; this.gamma = gamma; this.draw(); }
 
@@ -98,11 +95,6 @@ class Viewer {
     if (!this.w) return;
     const r = this.imageRect(), cw = c.clientWidth, ch = c.clientHeight;
     this.quad(this.tex, this.bits, r.w / cw, r.h / ch, 0, 0);
-    if (this.ov) {
-      // Rectangle in CSS pixels, then centre and half-size in clip space.
-      const o = this.ov.rect, x = r.x + o.x * r.w, y = r.y + o.y * r.h, w = o.w * r.w, h = o.h * r.h;
-      this.quad(this.otex, this.ov.bits, w / cw, h / ch, ((x + w / 2) / cw) * 2 - 1, 1 - ((y + h / 2) / ch) * 2);
-    }
   }
 
   quad(tex, bits, sx, sy, ox, oy) {
