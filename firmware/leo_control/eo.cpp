@@ -244,7 +244,75 @@ void Eo::begin() {
   tLine.priority(si(SCAN_ISR_PRIO));
   tGate.priority(si(SCAN_ISR_PRIO));
   updateOptibeam();
-  restoreAll();
+  // No writes here: the board may still be running from before a restart of the box.
+  // service() reads it once and either adopts it or waits for Initialize.
+}
+
+BoardInit Eo::initState() const {
+  if (started_) return BI_RUNNING;
+  if (initReq_) return BI_INIT;
+  if (fresh_) return BI_FRESH;
+  return BI_NOLINK;
+}
+
+const char* Eo::initialize(bool dry) {
+  if (dry) return nullptr;
+  initReq_ = true;
+  return nullptr;
+}
+
+// The board already holds the current state: take it over without a frame.
+void Eo::adopt(float kv) {
+  kvUsed_ = kv;
+  int rng; uint16_t w[4], a, b;
+  computeWeights(rng, w, a, b);
+  range_ = rng;
+  memcpy(w_, w, sizeof w); shA_ = a; shB_ = b;
+  c3optSent = c3opt();
+  aMag_ = sf(OP_MAG); aRot_ = sf(OP_ROT); aWd_ = sf(OP_WD); aTilt_ = sf(OP_TILT);
+  aSx_ = sf(OP_SHIFT_X); aSy_ = sf(OP_SHIFT_Y);
+  aObjC_ = sf(OP_OBJ_C); aObjF_ = sf(OP_OBJ_F);
+  for (int i = 0; i < 4; i++) aCond_[i] = sf((SettingId)(OP_COND0 + i));
+  aStigX_ = si(OP_STIG_X); aStigY_ = si(OP_STIG_Y);
+  aScan_ = si(OP_SCAN); aSpeed_ = si(OP_SPEED);
+  aSpotX_ = si(OP_SPOT_X); aSpotY_ = si(OP_SPOT_Y); aLineY_ = si(OP_LINE_Y);
+  aWob_ = sf(OP_WOB_PCT); aWobFast_ = si(OP_WOB_FAST); aDynf_ = sf(OP_DYNF);
+  rFocus = lround(sd(OP_OBJ_F));
+  frozen_ = false; rFreeze = false;
+  calDirty_ = false;
+  lineUs_ = lineFor(aSpeed_);
+  // The internal raster is driven from here (Y every line): resume it.
+  if (aScan_ == SCAN_RASTER || aScan_ == SCAN_LINE) startTimer(true);
+  else startTimer(false);
+  started_ = true; fresh_ = false; linkOk_ = true;
+  logf(LV_INFO, "eo", "adopted the running EO board, nothing sent");
+}
+
+// Start-up check: chip 3 options reads back the last value written (0 after a power-up).
+void Eo::probe(float kvSettled) {
+  if (initReq_ || (fresh_ && si(SYS_AUTO_INIT))) {
+    initReq_ = false;
+    logf(LV_INFO, "eo", "initializing the EO board");
+    restoreAll();
+    return;
+  }
+  uint32_t per = (uint32_t)(max(sf(EO_HB_S), 0.5f) * 1000);
+  if (probed_ && millis() - lastHb_ < per) return;
+  lastHb_ = millis();
+  probed_ = true;
+  int v = readNow(3, R_OPTIONS);
+  if (v < 0) { linkOk_ = false; return; }
+  float kv = kvSettled > 0 ? kvSettled : sf(OP_KV);
+  float keep = kvUsed_;
+  kvUsed_ = kv;
+  int rng; uint16_t w[4], a, b;
+  computeWeights(rng, w, a, b);
+  kvUsed_ = keep;
+  int want = (si(OP_SCAN) == SCAN_EXT ? 0xF0 : 0xF8) | rng;
+  linkOk_ = true;
+  if (v == want) { adopt(kv); return; }
+  if (!fresh_) logf(LV_INFO, "eo", "EO board not set up (options %d, expected %d): waiting for Initialize", v, want);
+  fresh_ = true;
 }
 
 void Eo::write(int chip, int reg, uint16_t v, uint32_t delayAfterUs) {
@@ -420,8 +488,14 @@ void Eo::speedBlock(int s) {
     write(3, 0x0A, 0);
     write(4, DAC(4), s >= 6 ? 1 : 0);
   }
-  lineUs_ = stepped ? (r0a + 1) * sf(EO_STEP_LINE_US) : sf((SettingId)(EO_LINE0 + s));
-  lineUs_ *= 1.0f + sf(SCAN_TRIM_PPM) * 1e-6f;
+  lineUs_ = lineFor(s);
+}
+
+float Eo::lineFor(int s) const {
+  bool stepped = s >= 10;
+  int r0a = stepped ? (1 << (s - 9)) - 1 : (1 << s) - 1;
+  float l = stepped ? (r0a + 1) * sf(EO_STEP_LINE_US) : sf((SettingId)(EO_LINE0 + s));
+  return l * (1.0f + sf(SCAN_TRIM_PPM) * 1e-6f);
 }
 
 void Eo::startTimer(bool on) {
@@ -526,7 +600,7 @@ void Eo::restoreAll() {
   aSpotX_ = si(OP_SPOT_X); aSpotY_ = si(OP_SPOT_Y); aLineY_ = si(OP_LINE_Y);
   aWob_ = sf(OP_WOB_PCT); aWobFast_ = si(OP_WOB_FAST); aDynf_ = sf(OP_DYNF);
   calDirty_ = false;
-  started_ = true;
+  started_ = true; fresh_ = false; initReq_ = false; mismatch_ = 0;
   logf(LV_INFO, "eo", "EO board restored (%d frames queued)", qn);
 }
 
@@ -541,7 +615,13 @@ void Eo::service(float kvSettled) {
     qLastUs = micros(); qDelay = e.delayUs;
     now = qLastUs;
   }
-  if (!started_) return;
+  if (!started_) { if (qn == 0) probe(kvSettled); return; }
+  if (initReq_ && qn == 0) {                        // Initialize on a running board
+    initReq_ = false;
+    logf(LV_INFO, "eo", "initializing the EO board");
+    restoreAll();
+    return;
+  }
 
   // Link check: chip 3 options reads back the last value written.
   if (sf(EO_HB_S) > 0 && qn == 0 && millis() - lastHb_ >= (uint32_t)(sf(EO_HB_S) * 1000)) {
@@ -554,6 +634,18 @@ void Eo::service(float kvSettled) {
     }
     if (!ok) hbFails_++;
     linkOk_ = ok;
+    // A valid reply with the wrong value twice in a row: the board restarted (power cycle).
+    mismatch_ = (v >= 0 && c3optSent >= 0 && v != c3optSent) ? mismatch_ + 1 : 0;
+    if (mismatch_ >= 2) {
+      mismatch_ = 0;
+      if (si(SYS_AUTO_INIT)) { logf(LV_WARN, "eo", "EO board restarted: restoring it"); restoreAll(); }
+      else {
+        logf(LV_WARN, "eo", "EO board restarted: press Initialize");
+        startTimer(false);
+        started_ = false; fresh_ = true;
+      }
+      return;
+    }
   }
 
   if (qn > 64) return;                      // let a big burst drain first

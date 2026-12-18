@@ -12,7 +12,7 @@ const SettingMeta SMETA[S_COUNT] = {
 
 static LittleFS_Program fs;
 static bool fsOk = false;
-static bool dirty = false;
+static bool dirty = false, stateDirty = false;
 static uint32_t lastChangeMs = 0;
 
 static const char* FILE_MAIN = "/settings.txt";
@@ -81,7 +81,7 @@ bool settingsSaveNow() {
   f.close();
   fs.remove(FILE_MAIN);
   fs.rename(FILE_TMP, FILE_MAIN);
-  dirty = false;
+  dirty = false; stateDirty = false;
   return true;
 }
 
@@ -92,7 +92,7 @@ const char* settingSet(int id, double v) {
   if (m.flags & FL_INT) v = (double)lround(v);
   if (S[id] == v) return nullptr;
   S[id] = v;
-  settingsTouch();
+  if (m.flags & FL_ST) settingsTouchState(); else settingsTouch();
   settingChanged(id);
   return nullptr;
 }
@@ -100,15 +100,18 @@ const char* settingSet(int id, double v) {
 void settingDefault(int id) { settingSet(id, SMETA[id].def); }
 
 void settingsTouch() { dirty = true; lastChangeMs = millis(); }
+// Machine state (beam, supply word, ramps) is saved without the usual delay, so a restart
+// a moment later (firmware upload from the IDE, power glitch) still finds it.
+void settingsTouchState() { dirty = true; stateDirty = true; }
 bool settingsDirty() { return dirty; }
 
 // Flash writes stall the CPU; do them only while no link is waiting for a reply,
 // so no UART reply byte can be lost (all remote units only ever answer).
 void settingsService(bool linksIdle) {
   if (!dirty || !fsOk || !linksIdle) return;
-  if (millis() - lastChangeMs < (uint32_t)si(SYS_SAVE_DELAY_MS)) return;
+  if (!stateDirty && millis() - lastChangeMs < (uint32_t)si(SYS_SAVE_DELAY_MS)) return;
   if (!settingsSaveNow()) {
     logf(LV_WARN, "set", "settings save failed");
-    dirty = false;
+    dirty = false; stateDirty = false;
   }
 }

@@ -40,10 +40,57 @@ const char* Machine::summary() const {
   return b;
 }
 
+// ------------------------------------------------------------------ start-up / initialize
+
+bool Machine::needsInit() const {
+  return eht.initState() == BI_FRESH || stg.initState() == BI_FRESH ||
+         vp.initState() == BI_FRESH || eo.initState() == BI_FRESH;
+}
+
+const char* Machine::initialize(uint8_t which, bool dry) {
+  if (op_ != MO_NONE) return "a sequence is running";
+  if (which == 0) {
+    if (eht.initState() == BI_FRESH) which |= 1;
+    if (stg.initState() == BI_FRESH) which |= 2;
+    if (vp.initState() == BI_FRESH)  which |= 4;
+    if (eo.initState() == BI_FRESH)  which |= 8;
+    if (which == 0) return "no board needs initializing";
+  }
+  const char* e;
+  // Check everything first, so nothing starts when one board refuses.
+  if ((which & 1) && (e = eht.initialize(true))) return e;
+  if ((which & 2) && eht.beam() != BEAM_OFF) return "turn the beam off before initializing the stage/vacuum controller";
+  if ((which & 2) && (e = stg.initialize(true))) return e;
+  if ((which & 4) && (e = vp.initialize(true)))  return e;
+  if ((which & 8) && (e = eo.initialize(true)))  return e;
+  if (dry) return nullptr;
+  if (which & 1) eht.initialize();
+  if (which & 2) stg.initialize();
+  if (which & 4) vp.initialize();
+  if (which & 8) eo.initialize();
+  logf(LV_INFO, "sys", "initialize:%s%s%s%s", (which & 1) ? " EHT" : "", (which & 2) ? " stage/vacuum" : "",
+       (which & 4) ? " VP" : "", (which & 8) ? " EO" : "");
+  return nullptr;
+}
+
+const char* Machine::restartBlocker() const {
+  if (op_ != MO_NONE) return "a pump, vent or VP sequence is running";
+  if (eht.busy()) return "an EHT sequence or ramp is running";
+  BeamState b = eht.beam();
+  if (b == BEAM_STARTING || b == BEAM_STOPPING) return "the beam is starting or stopping";
+  if (stg.moving() || stg.homing()) return "the stage is moving";
+  if (vp.online() && (vp.state() == 7 || vp.state() == 8 || vp.state() == 10 || vp.state() == 11))
+    return "a VP transition is running";
+  if (eht.initState() == BI_INIT || stg.initState() == BI_INIT || vp.initState() == BI_INIT || eo.initState() == BI_INIT)
+    return "a board is being initialized";
+  return nullptr;
+}
+
 // ------------------------------------------------------------------ checks + actions
 
 const char* Machine::pump(bool dry) {
   if (op_ != MO_NONE) return "another sequence is running";
+  if (stg.initState() == BI_FRESH) return "stage/vacuum controller needs Initialize";
   if (!stg.link.online || !stg.configured()) return "stage/vacuum link down";
   if (stg.vac() != VS_NSP) return "chamber is not vented";
   if (dry) return nullptr;
@@ -53,6 +100,7 @@ const char* Machine::pump(bool dry) {
 
 const char* Machine::vent(bool dry) {
   if (op_ != MO_NONE && op_ != MO_PUMP) return "another sequence is running";
+  if (stg.initState() == BI_FRESH) return "stage/vacuum controller needs Initialize";
   if (!stg.link.online || !stg.configured()) return "stage/vacuum link down";
   if (stg.vac() == VS_NSP) return "already vented";
   if (stg.vac() == VS_WVT) return "already venting";
@@ -68,6 +116,9 @@ const char* Machine::beamOn(bool dry) {
   BeamState b = eht.beam();
   if (b == BEAM_ON || b == BEAM_STARTING) return "beam is already on";
   if (b == BEAM_STOPPING) return "beam is still ramping down";
+  if (stg.initState() == BI_FRESH) return "stage/vacuum controller needs Initialize";
+  if (eht.initState() == BI_FRESH) return "EHT set needs Initialize";
+  if (vp.initState() == BI_FRESH) return "VP controller needs Initialize";
   if (!stg.vacReady()) return "vacuum not ready";
   if (!eht.link.online) return "EHT link down";
   if (!eht.ready()) return eht.inhibited() ? "EHT inhibited by the vacuum system" : "EHT not ready (fault or starting)";
@@ -101,6 +152,7 @@ const char* Machine::ehtOff(bool dry) {
 
 const char* Machine::vpEnter(float pa, bool dry) {
   if (op_ != MO_NONE) return "another sequence is running";
+  if (vp.initState() == BI_FRESH) return "VP controller needs Initialize";
   if (!stg.vacReady()) return "vacuum not ready";
   if (!vp.ready()) return "VP controller link down";
   if (vp.state() != 3 && vp.state() != 4) return "VP controller not in high-vacuum mode";
@@ -284,7 +336,9 @@ void Machine::service() {
 
 void Machine::monitors() {
   VacState v = stg.vac();
-  bool vacKnown = stg.link.online && stg.configured();
+  // Known only once a .VT reply has arrived: right after a restart the controller is adopted on
+  // its .VS reply, and an unknown state must not look like "vacuum lost" to an adopted beam.
+  bool vacKnown = stg.link.online && stg.configured() && v != VS_UNKNOWN;
   vp.setVacHint(!vacKnown ? 0 : (v == VS_NSP || v == VS_WVT) ? 1 : (v == VS_UNKNOWN ? 0 : 2));
   eht.setChamberVp(vp.chamberVp());
   stg.setMag(sf(OP_MAG));
@@ -307,7 +361,8 @@ void Machine::monitors() {
   } else gasAbortDone_ = false;
 
   // Keep the VP controller's LP state in line when the vacuum state changes on its own.
-  if (vacKnown && v != lastVac_ && vp.ready() && op_ == MO_NONE) {
+  // (Not on the first look after a restart: the box only observes until something changes.)
+  if (vacKnown && lastVac_ != VS_UNKNOWN && v != lastVac_ && vp.ready() && op_ == MO_NONE) {
     if (v == VS_NSP && vp.state() == 3) vp.informAir();
     if ((v == VS_WTUS || v == VS_WP || v == VS_SP || v == VS_SPVR) && vp.state() == 2) vp.informPumped();
   }

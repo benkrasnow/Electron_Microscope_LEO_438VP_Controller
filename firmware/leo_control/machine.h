@@ -24,6 +24,12 @@ public:
   const char* vpExit(bool dry = false);
   const char* vpTarget(float pa);
   void safe(const char* why);      // abort sequences, stop the stage, beam off (ramped)
+  // Start-up sequences. which: bit 0 EHT, 1 stage/vacuum, 2 VP, 3 EO; 0 = every board that
+  // was found power-cycled ("needs init").
+  const char* initialize(uint8_t which = 0, bool dry = false);
+  bool needsInit() const;          // any board power-cycled and waiting
+  // nullptr when nothing is mid-sequence, so the box can restart (firmware upload) safely.
+  const char* restartBlocker() const;
   void abort();                    // abort the running sequence only
 
   MachOp op() const { return op_; }

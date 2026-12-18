@@ -6,6 +6,7 @@
 #pragma once
 #include <Arduino.h>
 #include "optics.h"
+#include "board.h"
 
 enum ScanMode : uint8_t { SCAN_EXT = 0, SCAN_RASTER = 1, SCAN_LINE = 2, SCAN_SPOT = 3 };
 
@@ -15,6 +16,10 @@ public:
   void service(float kvSettled);
   void applyPins();                      // idle levels after a polarity change
   void restoreAll();                     // boot burst with the current state, then full set-up
+  // Initialize = restoreAll. At start-up the board is only read (chip 3 options): if it holds
+  // what this box would have written it is adopted, otherwise it waits for Initialize.
+  const char* initialize(bool dry = false);
+  BoardInit initState() const;
   void calibrationChanged() { calDirty_ = true; }
 
   // Raw access (also used by the USB "eo" command)
@@ -50,6 +55,9 @@ private:
   void applyScan();
   void applyWobble();
   void speedBlock(int speed);
+  float lineFor(int speed) const;
+  void adopt(float kv);
+  void probe(float kvSettled);
   void startTimer(bool on);
   int  c2opt() const;
   int  c3opt() const;
@@ -59,6 +67,8 @@ private:
   uint16_t shA_ = 2047, shB_ = 2047;
   bool linkOk_ = false, calDirty_ = true, frozen_ = false, started_ = false;
   uint32_t lastHb_ = 0, hbFails_ = 0;
+  bool fresh_ = false, initReq_ = false, probed_ = false;
+  uint8_t mismatch_ = 0;
   float lineUs_ = 0, kvUsed_ = 0;
   OpticsResult opt_ = {};
   bool optValid_ = false;

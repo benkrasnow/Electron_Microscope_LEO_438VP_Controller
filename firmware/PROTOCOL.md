@@ -67,6 +67,7 @@ Flags in setting metadata: 1 = operating value (`op.*`), 2 = internal state, 4 =
 | `vp target <Pa>` | new VP target. In VP: beam off and cool first, then `MC`/`HP`. Otherwise it is stored for the next entry |
 | `vp reset` | `RE 0` |
 | `eht reset` | `.R` and a status read |
+| `init [eht\|stg\|vp\|eo\|all]` | start-up sequence. Alone: every board found power-cycled (`init.*` = `needs init`). Named: those boards, also when running. Refused while a sequence runs, or when unsafe for that board (beam on for `eht`/`stg`, VP transition for `vp`, stage moving for `stg`). All named boards are checked before any starts |
 
 ### Setpoints
 Each one sets an `op.*` setting. The subsystem modules follow the settings: the EHT ramps when needed, and the EO board gets the new values.
@@ -115,8 +116,8 @@ Moves need an initialised stage (`stg.req_home`). The joystick on the stage cont
 | `trace eht\|stg\|vp\|all\|off` | echo link traffic as `tr` lines |
 | `log [n]` | resend the last n events |
 | `time [unix]` | read or set the RTC (the page should set it from the PC clock on connection) |
-| `reboot` | restart the Teensy (the beam is adopted after the restart, see README) |
-| `bootloader` | enter the Teensy loader for flashing |
+| `reboot [force]` | restart the Teensy. The boards keep running and are adopted (README, Restarts and Initialize). Refused during a sequence, ramp, stage move or Initialize unless `force`. Settings are saved first |
+| `bootloader [force]` | enter the Teensy loader for flashing. Same checks as `reboot` |
 | `help` | list of commands |
 
 ## 4. Status object (`t: "st"`)
@@ -133,7 +134,8 @@ Moves need an initialised stage (`stg.req_home`). The joystick on the stage cont
  "eo":{"link":true,"mode":"external","mag":100,"range":1,"speed":5,"rot":0,"wd":15,"tilt":0,
        "objc":790,"focus":2234,"stigx":2048,"stigy":2048,"probe":300,"pcmin":1,"pcmax":100000,"obeam":true,
        "model":true,"obmode":0,"ap":50,"kvlens":5,"wob":0,"wobfast":1,"frz":false,"frames":0,"q":0,"line_us":2811},
- "btn":[0,0,0]}
+ "btn":[0,0,0],
+ "init":{"eht":"running","stg":"running","vp":"running","eo":"running","need":false}}
 ```
 
 | Field | Meaning |
@@ -149,6 +151,8 @@ Moves need an initialised stage (`stg.req_home`). The joystick on the stage cont
 | `eht.word` | last `.O` supply word sent |
 | `eht.kv`, `eht.fil` | values actually sent (they lag the setpoints during ramps) |
 | `eht.kvout`, `eht.emisout` | kV the supply is told to output now (0 while the EHT bit of `.O` is off) and the emission setpoint sent (0 unless the beam is on). The link has no read-back, so these are the box's "actual" values |
+| `init.eht` … `init.eo` | `running` (adopted or initialized), `needs init` (power-cycled, waiting for Initialize), `initializing`, `no link` (also: start-up check not finished) |
+| `init.need` | any board needs init |
 | `stg.pos` | X Y Z in mm, T R in degrees (UI coordinates); `stg.c` = raw counts |
 | `eo.link` | EO read-back check OK (chip 3 options returns the last value written) |
 | `eo.probe`, `eo.pcmin`, `eo.pcmax` | probe current setpoint (Auto resolution: the current the box picked) and the accepted range |

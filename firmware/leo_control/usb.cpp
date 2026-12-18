@@ -150,6 +150,11 @@ void jsonStatus(char* buf, size_t n) {
     j.num("line_us", eo.linePeriodUs());
   j.close();
   j.openArr("btn"); for (int i = 0; i < 3; i++) j.ai(btnState(i)); j.closeArr();
+  j.open("init");
+    j.str("eht", boardInitName(eht.initState())); j.str("stg", boardInitName(stg.initState()));
+    j.str("vp", boardInitName(vp.initState())); j.str("eo", boardInitName(eo.initState()));
+    j.bo("need", machine.needsInit());
+  j.close();
   j.close();
 }
 
@@ -242,7 +247,7 @@ static void command(char* s) {
     j.close(); out(b);
   }
   else if (!strcmp(c, "status")) {
-    static char b[2048]; jsonStatus(b, sizeof b);
+    static char b[2560]; jsonStatus(b, sizeof b);
     if (id >= 0) { size_t l = strlen(b); snprintf(b + l - 1, sizeof b - l + 1, ",\"r\":%ld,\"ok\":true}", id); }
     out(b);
   }
@@ -430,11 +435,32 @@ static void command(char* s) {
     if (n >= 2 && num(t[1], v) && v > 1.6e9) { rtc_set((unsigned long)v); reply(id, true); }
     else { char b[64]; snprintf(b, sizeof b, "{%s\"ok\":true,\"rtc\":%lu}", id >= 0 ? ridStr(id) : "", rtc_get()); out(b); }
   }
-  else if (!strcmp(c, "reboot")) { reply(id, true); Serial.flush(); delay(20); SCB_AIRCR = 0x05FA0004; }
-  else if (!strcmp(c, "bootloader")) { reply(id, true); Serial.flush(); delay(20); _reboot_Teensyduino_(); }
+  else if (!strcmp(c, "init")) {
+    // init                -> every board found power-cycled
+    // init eht|stg|vp|eo|all ...  -> those boards (also when running; refused if unsafe)
+    uint8_t m = 0;
+    for (int i = 1; i < n; i++) {
+      if (!strcmp(t[i], "eht")) m |= 1; else if (!strcmp(t[i], "stg")) m |= 2;
+      else if (!strcmp(t[i], "vp")) m |= 4; else if (!strcmp(t[i], "eo")) m |= 8;
+      else if (!strcmp(t[i], "all")) m |= 15;
+      else { reply(id, false, "init [eht|stg|vp|eo|all]"); return; }
+    }
+    err = machine.initialize(m);
+    reply(id, !err, err);
+  }
+  else if (!strcmp(c, "reboot") || !strcmp(c, "bootloader")) {
+    // The SEM keeps running across a restart of the box, so refuse one in the middle of a
+    // sequence (it would be left half done). "force" overrides. Settings are saved first.
+    bool force = n >= 2 && !strcmp(t[1], "force");
+    const char* why = machine.restartBlocker();
+    if (why && !force) { reply(id, false, why); return; }
+    settingsSaveNow();
+    reply(id, true); Serial.flush(); delay(20);
+    if (!strcmp(c, "reboot")) SCB_AIRCR = 0x05FA0004; else _reboot_Teensyduino_();
+  }
   else if (!strcmp(c, "help")) {
     out("{\"t\":\"help\",\"cmds\":\"hello status tel get set list default save pump vent beam eht safe abort vp kv fil emis coll bright pm "
-        "mag rot wd tilt speed probe obeam aperture optics scan spot line focus stig shift cond wobble dynfocus freeze stage eo raw trace log time reboot bootloader\"}");
+        "mag rot wd tilt speed probe obeam aperture optics scan spot line focus stig shift cond wobble dynfocus freeze stage eo raw trace log time init reboot bootloader\"}");
     reply(id, true);
   }
   else reply(id, false, "unknown command");
@@ -491,7 +517,7 @@ void usbService() {
   uint32_t now = millis();
   if (telMs && now - lastTel >= telMs) {
     lastTel = now;
-    static char b[2048];
+    static char b[2560];
     jsonStatus(b, sizeof b);
     out(b);
   }

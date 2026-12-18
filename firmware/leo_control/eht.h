@@ -3,6 +3,7 @@
 // Interlocks against vacuum and VP state are checked by the Machine before calling in.
 #pragma once
 #include "link.h"
+#include "board.h"
 
 enum BeamState : uint8_t { BEAM_OFF, BEAM_STARTING, BEAM_ON, BEAM_EHT_OFF, BEAM_STOPPING };
 
@@ -18,6 +19,9 @@ public:
   void abruptOff(const char* why);   // all supplies off at once (faults, vacuum loss)
   void resetFaults();            // .R
   void setChamberVp(bool vp) { chamberVp_ = vp; }
+  // Start-up sequence (.R, idle supply word, all settings). Refused unless the beam is off.
+  const char* initialize(bool dry = false);
+  BoardInit initState() const;
 
   BeamState beam() const { return beam_; }
   const char* beamName() const;
@@ -60,6 +64,9 @@ private:
   void cmd(const char* s, uint8_t tag = 0);
   void setBeam(BeamState b);
   void markFilOff();
+  void adoptSent();                // take the saved state as what the set holds (no commands)
+  void runInit();
+  void setRamping(bool on);
   float nextKvStep(float cur, float tgt) const;
 
   BeamState beam_ = BEAM_OFF;
@@ -67,6 +74,7 @@ private:
   uint8_t step_ = 0;
   uint32_t nextMs_ = 0, lastPollMs_ = 0, startupRetryMs_ = 0, filOffMs_ = 0, lastResetMs_ = 0;
   bool startupDone_ = false, needRestore_ = false, shutdownAllOff_ = false;
+  bool fresh_ = false, initReq_ = false;   // power-cycled set waiting for Initialize; Initialize asked for
   bool chamberVp_ = false, wasOnline_ = false;
   uint8_t sb_ = 0;
   bool sbValid_ = false;

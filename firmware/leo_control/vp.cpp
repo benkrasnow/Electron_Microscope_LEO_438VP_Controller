@@ -67,6 +67,23 @@ void Vp::sendTarget(float pa) {
   link.push(buf, T_GEN);
 }
 
+BoardInit Vp::initState() const {
+  if (hsDone_) return BI_RUNNING;
+  if (fresh_) return initReq_ ? BI_INIT : BI_FRESH;
+  if (initReq_ && gpValid_) return BI_INIT;
+  return BI_NOLINK;
+}
+
+const char* Vp::initialize(bool dry) {
+  if (!online()) return "VP controller link down";
+  if (st_ >= 7 && st_ <= 11) return "VP transition or VP mode active: return to high vacuum first";
+  if (initReq_ && !hsDone_) return "already initializing";
+  if (dry) return nullptr;
+  initReq_ = true;
+  if (hsDone_) { hsDone_ = false; hsStep_ = 0; }    // handshake again on a running controller
+  return nullptr;
+}
+
 void Vp::informAir()    { if (st_ != 2) link.push("TO 2", T_GEN); }
 void Vp::informPumped() { if (st_ != 3) link.push("TO 3", T_GEN); }
 void Vp::reset()        { link.push("RE 0", T_GEN); }
@@ -97,8 +114,8 @@ void Vp::onReplyThunk(void* ctx, uint8_t tag, bool ok, const char* c, const char
 void Vp::onReply(uint8_t tag, bool ok, const char* cmd, const char* r) {
   if (tag == TAG_UNSOLICITED) {
     if (strstr(r, "Interface HP")) {
-      logf(LV_WARN, "vp", "VP controller restarted");
-      hsDone_ = false; hsStep_ = 0;
+      logf(LV_WARN, "vp", si(SYS_AUTO_INIT) ? "VP controller restarted" : "VP controller restarted: press Initialize");
+      hsDone_ = false; hsStep_ = 0; fresh_ = true;
     }
     return;
   }
@@ -125,15 +142,17 @@ void Vp::onReply(uint8_t tag, bool ok, const char* cmd, const char* r) {
     gpValid_ = true;
     if (old != st_ && old >= 0) logf(LV_INFO, "vp", "VP state %d -> %d (%s)", old, st_, stateName());
     if (hsDone_ && st_ == 0 && old != 0) {
-      logf(LV_WARN, "vp", "VP controller back in POWER_UP (watchdog or reset): handshake again");
-      hsDone_ = false; hsStep_ = 0;
+      logf(LV_WARN, "vp", si(SYS_AUTO_INIT) ? "VP controller back in POWER_UP (watchdog or reset): handshake again"
+                                             : "VP controller back in POWER_UP (watchdog or reset): press Initialize");
+      hsDone_ = false; hsStep_ = 0; fresh_ = true;
     }
     if (hsDone_ && st_ == 4) { link.push("TO 3", T_GEN); exiting_ = false; }   // gun enable OK -> pumping LP
   }
 }
 
-// Start-up handshake (spec §6.1). A controller found in a working state is adopted
-// without RE 0 / RE 1, which could reverse a VP transition or open V8 under gas.
+// Start-up (spec §6.1). After a restart of the box only GP is sent: a controller found in
+// any state but POWER_UP is adopted as it is (it keeps its timeouts and target); one in
+// POWER_UP waits for Initialize. RE 1 is never sent (it could open V8 under gas).
 void Vp::hsService() {
   if (hsDone_ || link.queued() || link.inflight()) return;
   if ((int32_t)(millis() - hsRetryMs_) < 0) return;
@@ -145,6 +164,18 @@ void Vp::hsService() {
       break;
     case 1:
       if (!gpValid_) { hsStep_ = 0; return; }
+      if (!initReq_ && !(fresh_ && si(SYS_AUTO_INIT))) {
+        if (st_ == 0) {
+          if (!fresh_) logf(LV_INFO, "vp", "VP controller in POWER_UP: waiting for Initialize");
+          fresh_ = true;
+        } else {
+          hsDone_ = true; fresh_ = false;
+          logf(LV_INFO, "vp", "adopted the running VP controller (state %d), nothing sent", st_);
+        }
+        return;
+      }
+      initReq_ = false;
+      logf(LV_INFO, "vp", "initializing the VP controller");
       if (st_ == 0 || err_) link.push("RE 0", T_GEN);
       snprintf(b, sizeof b, "ST 1,%ld", si(VP_WD_S)); link.push(b, T_GEN);
       snprintf(b, sizeof b, "ST 2,%ld", si(VP_T_MCPUP)); link.push(b, T_GEN);
@@ -161,7 +192,7 @@ void Vp::hsService() {
         sendTarget(sf(OP_VP_PA));
       }
       link.push("GP", T_GP);
-      hsDone_ = true;
+      hsDone_ = true; fresh_ = false;
       logf(LV_INFO, "vp", "handshake done, state %d", st_);
       break;
   }
@@ -172,7 +203,7 @@ void Vp::service() {
   hsService();
   uint32_t now = millis();
   // Poll (and so feed the controller's watchdog) also while the handshake waits for the vacuum state.
-  if ((hsDone_ || hsStep_ == 2) && !link.inflight() && link.queued() == 0 &&
+  if ((hsDone_ || hsStep_ == 2 || fresh_) && !link.inflight() && link.queued() == 0 &&
       now - lastPoll_ >= (uint32_t)(sf(VP_POLL_S) * 1000)) {
     lastPoll_ = now;
     link.push("GP", T_GP);

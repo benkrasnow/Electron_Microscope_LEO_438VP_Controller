@@ -71,11 +71,25 @@ Change them with `set name value` over USB. They are saved to flash 3 s after th
 | EO: range relays only switch with the coil weights parked (park → range → 45 ms → weights) | `Eo::applyOptics` |
 | Raw link commands only with `dbg.raw = 1` | `usb.cpp` |
 
-**Restarts.** The beam state is kept in flash (`state.beam`). If the Teensy restarts (firmware upload, `reboot`, power glitch) while the beam is on, it reads `?S` first:
-- If the EHT set did not reset, it **adopts** the running beam and re-sends the same setpoints.
-- If the set reset, or the restart happened in the middle of a ramp, it cuts the supplies.
+**Restarts and Initialize.** A restart of the box (firmware upload, `reboot`, power glitch) sends nothing to the control boards but status reads, so the SEM keeps running as it was. Each board is then either **adopted** (it kept its settings) or marked **needs init** (it was power-cycled):
 
-The VP controller is adopted in whatever state it is in. No `RE 0` / `RE 1` is sent, because either could open V8 under gas. The EO board gets its full state again within milliseconds. The filament cool-down timer survives restarts through the RTC.
+| Board | Read at start-up | Power-cycled when |
+|---|---|---|
+| EHT | `?S`, `?H` | status bit 0x08 (reset) is set |
+| Stage/vacuum | `.VS`, `.VT`, `.SD` | `.VS` b1 has 0x02 (cleared by `.CF N` during configuration) |
+| VP | `GP` | state 0 (POWER_UP) |
+| EO | chip 3 options | it does not read back what this box would have written for the current range and scan mode |
+
+- An adopted board gets no commands. The box takes the saved setpoints (`op.*`, `state.eht_word`) as what the board holds, and continues from there.
+- The beam state is in flash (`state.beam`). An adopted beam keeps running. If the restart came in the middle of a ramp (`state.beam` = 2), or the vacuum inhibit is set, the supplies are cut (`.B0`, `.O`, filament off).
+- A board that needs init waits for **Initialize**: the INIT button on the touch screen, front-panel button 3 (`btn.3` = 7), the web UI's *Initialize boards* button, or USB `init`. That sends the full start-up sequence (EHT `.R` and the idle word; stage/vacuum configuration; VP `RE 0`, `ST`, `TO`, target; the EO restore burst).
+- `sys.auto_init = 1` initializes power-cycled boards without asking, as the original LEO-32 software did.
+- Its link dot is amber on the display while a board needs init. Pump, vent, beam on and VP are refused until it is done.
+- A board that restarts while running (for example the EHT set on its own) is marked needs init, and the beam is cut if it was on.
+- `init eht|stg|vp|eo` also re-initializes a running board. It is refused when that is unsafe (beam on for the EHT and stage, a VP transition, a moving stage).
+- `reboot` and `bootloader` are refused in the middle of a sequence, a ramp, a stage move or an Initialize (`force` overrides), and save the settings first. An upload from the Arduino IDE or Teensy Loader resets the Teensy directly, so it bypasses this check: upload only while the box is idle. A setpoint changed less than `sys.save_delay_ms` before an unexpected restart is not in flash yet.
+- The fiber transmitters idle with the light on while the Teensy is in reset or being programmed (gate pull-ups), so the boards see an idle line.
+- The filament cool-down timer survives restarts through the RTC.
 
 **USB.** The PC link is optional at all times. Nothing waits for it, and plugging or unplugging changes nothing. The display and the three buttons keep working without it.
 
@@ -87,7 +101,7 @@ The VP controller is adopted in whatever state it is in. No `RE 0` / `RE 1` is s
   - Vacuum / VP: state, Penning pressure, inhibits, VP state, chamber Pa.
   - Beam: state, kV, emission, filament, collector, EHT status, cool-down.
   - Stage / scan: X Y Z T R, initialised, scan mode, magnification.
-- **Link indicators:** EHT, STG/VAC, VP, EO, PC.
+- **Link indicators:** EHT, STG/VAC, VP, EO, PC. Green: running; amber: power-cycled, needs Initialize; red: no link. The INIT button at the end of the row sends the start-up sequence to the amber boards (with a confirm).
 - **Six buttons:** PUMP, VENT, BEAM ON, BEAM OFF, ENTER VP / LEAVE VP, and a red STOP.
   - A button acts when it is released. STOP acts as soon as it is pressed.
   - Buttons whose interlocks are not met are greyed. Touching one shows the reason.
@@ -99,9 +113,9 @@ The VP controller is adopted in whatever state it is in. No `RE 0` / `RE 1` is s
 |---|---|
 | `btn.1` | red: **safe**, the same as STOP: abort the sequence, stop the stage, beam off |
 | `btn.2` | stage stop |
-| `btn.3` | none |
+| `btn.3` | initialize the power-cycled boards |
 
-Action codes: 0 none, 1 safe, 2 beam on, 3 beam off, 4 stage stop, 5 EHT off, 6 abort.
+Action codes: 0 none, 1 safe, 2 beam on, 3 beam off, 4 stage stop, 5 EHT off, 6 abort, 7 initialize.
 
 ## Bring-up checklist (first power-on with the SEM)
 

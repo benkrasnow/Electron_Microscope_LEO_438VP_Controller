@@ -17,7 +17,7 @@ static uint32_t lastDraw = 0, lastTouch = 0, lastRetry = 0, msgUntil = 0;
 static char msg[96] = "";
 static bool msgWarn = false;
 static uint8_t pressed = 0, lastTag = 0;
-enum Confirm : uint8_t { CF_NONE, CF_VENT, CF_VP_ENTER, CF_VP_EXIT };
+enum Confirm : uint8_t { CF_NONE, CF_VENT, CF_VP_ENTER, CF_VP_EXIT, CF_INIT };
 static Confirm confirm = CF_NONE;
 
 // Colours
@@ -25,7 +25,7 @@ static const uint32_t C_BG = 0x0E1216, C_PANEL = 0x1C232C, C_HEAD = 0x14325A, C_
   C_LABEL = 0x8C98A8, C_OK = 0x34C46A, C_WARN = 0xE8A824, C_BAD = 0xE5484D, C_BTN = 0x2C6FD6,
   C_BTN_OFF = 0x39424D, C_STOP = 0xC62828, C_DIM = 0x6B7480;
 
-enum { TG_PUMP = 1, TG_VENT, TG_BEAM_ON, TG_BEAM_OFF, TG_VP, TG_STOP, TG_CONFIRM = 10, TG_CANCEL = 11 };
+enum { TG_PUMP = 1, TG_VENT, TG_BEAM_ON, TG_BEAM_OFF, TG_VP, TG_STOP, TG_INIT, TG_CONFIRM = 10, TG_CANCEL = 11 };
 
 void uiMessage(const char* m, bool warn) {
   strlcpy(msg, m, sizeof msg);
@@ -68,8 +68,10 @@ static void fmtPressureHv(char* b, size_t n, double torr) {
   }
 }
 
-static void dot(int x, int y, bool ok, const char* name) {
-  lcd.dl(COLOR(ok ? C_OK : C_BAD)); lcd.point(x, y, 6);
+// Green: running; amber: power-cycled, waiting for Initialize (or initializing); red: no link.
+static void dot(int x, int y, bool ok, const char* name, BoardInit bi = BI_RUNNING) {
+  uint32_t c = !ok ? C_BAD : (bi == BI_FRESH || bi == BI_INIT) ? C_WARN : C_OK;
+  lcd.dl(COLOR(c)); lcd.point(x, y, 6);
   lcd.dl(COLOR(C_TEXT)); lcd.text(x + 11, y, 26, OPT_CENTERY, name);
 }
 
@@ -159,16 +161,20 @@ static void draw() {
 
   // Links
   int ly = 388;
-  dot(20, ly, eht.link.online, "EHT");
-  dot(90, ly, stg.link.online, "STG/VAC");
-  dot(190, ly, vp.online(), "VP");
-  dot(240, ly, eo.linkOk(), "EO");
+  dot(20, ly, eht.link.online, "EHT", eht.initState());
+  dot(90, ly, stg.link.online, "STG/VAC", stg.initState());
+  dot(190, ly, vp.online(), "VP", vp.initState());
+  dot(240, ly, eo.linkOk() || eo.initState() == BI_FRESH, "EO", eo.initState());
   dot(290, ly, usbConnected(), "PC");
-  if (logCount()) {
+  bool need = machine.needsInit();
+  if (need) {
+    lcd.dl(COLOR(C_WARN)); lcd.text(345, ly, 26, OPT_CENTERY, "Boards power-cycled: press INIT");
+  } else if (logCount()) {
     const LogEntry* e = logGet(0);
     lcd.dl(COLOR(e->lvl == LV_FAULT ? C_BAD : e->lvl == LV_WARN ? C_WARN : C_LABEL));
     lcd.text(345, ly, 26, OPT_CENTERY, e->msg);
   }
+  btn(TG_INIT, 692, ly - 14, 100, 28, "INIT", !machine.initialize(0, true), need ? 0xD07A12 : C_BTN);
 
   // Buttons
   const int by = 406, bh = 66, bw = 124;
@@ -186,9 +192,13 @@ static void draw() {
   if (confirm != CF_NONE) {
     lcd.dl(COLOR_A(200)); lcd.dl(COLOR(0x000000)); lcd.rect(0, 0, 800, 480, 0); lcd.dl(COLOR_A(255));
     lcd.dl(COLOR(C_PANEL)); lcd.rect(170, 130, 630, 350, 12);
-    const char* q = confirm == CF_VENT ? "Vent the chamber?" : confirm == CF_VP_EXIT ? "Return to high vacuum?" : "Enter VP mode?";
+    const char* q = confirm == CF_VENT ? "Vent the chamber?" : confirm == CF_VP_EXIT ? "Return to high vacuum?" :
+                    confirm == CF_INIT ? "Initialize the control boards?" : "Enter VP mode?";
     lcd.dl(COLOR(C_TEXT)); lcd.text(400, 175, 30, OPT_CENTER, q);
     if (confirm == CF_VP_ENTER) snprintf(b, sizeof b, "Target %.0f Pa. Beam goes off first.", sf(OP_VP_PA));
+    else if (confirm == CF_INIT)
+      snprintf(b, sizeof b, "Start-up sequence to:%s%s%s%s", eht.initState() == BI_FRESH ? " EHT" : "",
+               stg.initState() == BI_FRESH ? " STG/VAC" : "", vp.initState() == BI_FRESH ? " VP" : "", eo.initState() == BI_FRESH ? " EO" : "");
     else strlcpy(b, "The beam goes off and the filament cools first.", sizeof b);
     lcd.dl(COLOR(C_LABEL)); lcd.text(400, 220, 27, OPT_CENTER, b);
     btn(TG_CONFIRM, 200, 260, 190, 66, "CONFIRM", true, 0xD07A12);
@@ -204,6 +214,7 @@ static void act(uint8_t tag) {
   if (confirm != CF_NONE) {
     if (tag == TG_CONFIRM) {
       if (confirm == CF_VENT) err = machine.vent();
+      else if (confirm == CF_INIT) err = machine.initialize();
       else if (confirm == CF_VP_ENTER) err = machine.vpEnter(sf(OP_VP_PA));
       else err = machine.vpExit();
     }
@@ -218,6 +229,10 @@ static void act(uint8_t tag) {
       if (!err) { if (si(UI_CONFIRM)) confirm = CF_VENT; else err = machine.vent(); }
       break;
     case TG_BEAM_ON: err = machine.beamOn(); break;
+    case TG_INIT:
+      err = machine.initialize(0, true);
+      if (!err) { if (si(UI_CONFIRM)) confirm = CF_INIT; else err = machine.initialize(); }
+      break;
     case TG_BEAM_OFF: err = machine.beamOff(true); if (!err) machine.beamOff(); break;
     case TG_VP:
       if (vp.chamberVp()) { err = machine.vpExit(true); if (!err) { if (si(UI_CONFIRM)) confirm = CF_VP_EXIT; else err = machine.vpExit(); } }

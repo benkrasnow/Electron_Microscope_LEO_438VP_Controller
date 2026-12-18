@@ -84,8 +84,9 @@ X(OP_WOB_PCT,        "op.wob_pct",        0,     0,    100,    "%",  FL_OP,  "fo
 X(OP_WOB_FAST,       "op.wob_fast",       1,     0,    1,      "",   FL_OP|FL_INT, "focus wobble rate 1 fast, 0 slow") \
 X(OP_DYNF,           "op.dynf",           0,     -4000,4000,   "",   FL_OP,  "dynamic focus: objective fine change over the frame height (internal raster)") \
 /* ---- persisted internal state ---- */ \
-X(ST_BEAM,           "state.beam",        0,     0,    3,      "",   FL_ST|FL_INT, "0 off, 1 on, 2 in transition (filament current unknown), 3 EHT off with the filament lit") \
+X(ST_BEAM,           "state.beam",        0,     0,    3,      "",   FL_ST|FL_INT, "0 off, 1 on, 2 in transition (filament current or kV unknown), 3 EHT off with the filament lit") \
 X(ST_FIL_OFF_T,      "state.fil_off_t",   0,     0,    4e9,    "s",  FL_ST|FL_INT, "RTC time the filament supply went off") \
+X(ST_EHT_WORD,       "state.eht_word",    0,     0,    65535,  "",   FL_ST|FL_INT, "last .O supply word sent to the EHT set (0 = unknown); lets a restart adopt it without sending") \
 /* ---- stage / vacuum link ---- */ \
 X(STG_POLL_MS,       "stg.poll_ms",       1200,  100,  10000,  "ms", FL_INT, "idle poll period for .VT and .SD") \
 X(STG_POLL_MOVE_MS,  "stg.poll_move_ms",  150,   50,   2000,   "ms", FL_INT, ".SD poll period while an axis moves") \
@@ -377,13 +378,14 @@ X(UI_ROTATE,         "ui.rotate",         0,     0,    1,      "",   FL_INT, "1:
 X(UI_PUNIT,          "ui.punit",          0,     0,    2,      "",   FL_INT, "high-vacuum pressure unit 0 Torr, 1 mbar, 2 Pa") \
 X(UI_CONFIRM,        "ui.confirm",        1,     0,    1,      "",   FL_INT, "1: confirm vent and VP changes on the touch screen") \
 X(BTN_DEB_MS,        "btn.deb_ms",        30,    1,    500,    "ms", FL_INT, "button debounce") \
-X(BTN1_ACT,          "btn.1",             1,     0,    6,      "",   FL_INT, "button 1 action: 0 none 1 safe 2 beam on 3 beam off 4 stage stop 5 EHT off 6 abort") \
-X(BTN2_ACT,          "btn.2",             4,     0,    6,      "",   FL_INT, "button 2 action") \
-X(BTN3_ACT,          "btn.3",             0,     0,    6,      "",   FL_INT, "button 3 action") \
+X(BTN1_ACT,          "btn.1",             1,     0,    7,      "",   FL_INT, "button 1 action: 0 none 1 safe 2 beam on 3 beam off 4 stage stop 5 EHT off 6 abort 7 initialize") \
+X(BTN2_ACT,          "btn.2",             4,     0,    7,      "",   FL_INT, "button 2 action") \
+X(BTN3_ACT,          "btn.3",             7,     0,    7,      "",   FL_INT, "button 3 action") \
 X(USB_TEL_MS,        "usb.tel_ms",        250,   0,    60000,  "ms", FL_INT, "status telemetry period (0 = off)") \
 X(SYS_VACLOSS_ABRUPT,"sys.vacloss_abrupt",1,     0,    1,      "",   FL_INT, "1: vacuum loss with the beam on cuts supplies at once; 0: ramp down") \
 X(SYS_PUMP_WARN_MIN, "sys.pump_warn_min", 40,    1,    600,    "min",0,      "warn if pump-down has not reached ready after this") \
 X(SYS_VENT_EXIT_VP,  "sys.vent_exit_vp",  1,     0,    1,      "",   FL_INT, "1: leave VP (TO 10) before venting") \
+X(SYS_AUTO_INIT,     "sys.auto_init",     0,     0,    1,      "",   FL_INT, "1: initialize a board found power-cycled at once; 0: wait for Initialize (start-up sends only status polls)") \
 X(SYS_SAVE_DELAY_MS, "sys.save_delay_ms", 3000,  0,    600000, "ms", FL_INT, "write settings to flash this long after the last change") \
 X(DBG_RAW,           "dbg.raw",           0,     0,    1,      "",   FL_INT, "1: allow raw link commands (bypass interlocks)")
 
@@ -415,6 +417,7 @@ int  settingFind(const char* name);        // -1 if unknown
 const char* settingSet(int id, double v);
 void settingDefault(int id);
 void settingsTouch();                      // mark dirty (deferred save)
+void settingsTouchState();                 // mark dirty, save at the next idle moment (FL_ST values)
 void settingsService(bool linksIdle);      // performs the deferred save
 bool settingsSaveNow();
 bool settingsDirty();

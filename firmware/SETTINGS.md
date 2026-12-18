@@ -1,6 +1,6 @@
 # Control box settings
 
-All 365 runtime settings, generated from `leo_control/settings.h` by `tools/gen_settings_doc.py`. Read and change them over USB with `get`, `set`, `list`, `default` (see PROTOCOL.md); they are kept in flash.
+All 367 runtime settings, generated from `leo_control/settings.h` by `tools/gen_settings_doc.py`. Read and change them over USB with `get`, `set`, `list`, `default` (see PROTOCOL.md); they are kept in flash.
 
 
 ## EHT / gun supply link
@@ -84,8 +84,9 @@ All 365 runtime settings, generated from `leo_control/settings.h` by `tools/gen_
 
 | Name | Default | Min | Max | Unit | Description |
 |---|---|---|---|---|---|
-| `state.beam` | 0 | 0 | 3 |  | 0 off, 1 on, 2 in transition (filament current unknown), 3 EHT off with the filament lit |
+| `state.beam` | 0 | 0 | 3 |  | 0 off, 1 on, 2 in transition (filament current or kV unknown), 3 EHT off with the filament lit |
 | `state.fil_off_t` | 0 | 0 | 4e9 | s | RTC time the filament supply went off |
+| `state.eht_word` | 0 | 0 | 65535 |  | last .O supply word sent to the EHT set (0 = unknown); lets a restart adopt it without sending |
 
 ## Stage
 
@@ -413,9 +414,9 @@ All 365 runtime settings, generated from `leo_control/settings.h` by `tools/gen_
 | Name | Default | Min | Max | Unit | Description |
 |---|---|---|---|---|---|
 | `btn.deb_ms` | 30 | 1 | 500 | ms | button debounce |
-| `btn.1` | 1 | 0 | 6 |  | button 1 action: 0 none 1 safe 2 beam on 3 beam off 4 stage stop 5 EHT off 6 abort |
-| `btn.2` | 4 | 0 | 6 |  | button 2 action |
-| `btn.3` | 0 | 0 | 6 |  | button 3 action |
+| `btn.1` | 1 | 0 | 7 |  | button 1 action: 0 none 1 safe 2 beam on 3 beam off 4 stage stop 5 EHT off 6 abort 7 initialize |
+| `btn.2` | 4 | 0 | 7 |  | button 2 action |
+| `btn.3` | 7 | 0 | 7 |  | button 3 action |
 
 ## USB
 
@@ -430,6 +431,7 @@ All 365 runtime settings, generated from `leo_control/settings.h` by `tools/gen_
 | `sys.vacloss_abrupt` | 1 | 0 | 1 |  | 1: vacuum loss with the beam on cuts supplies at once; 0: ramp down |
 | `sys.pump_warn_min` | 40 | 1 | 600 | min | warn if pump-down has not reached ready after this |
 | `sys.vent_exit_vp` | 1 | 0 | 1 |  | 1: leave VP (TO 10) before venting |
+| `sys.auto_init` | 0 | 0 | 1 |  | 1: initialize a board found power-cycled at once; 0: wait for Initialize (start-up sends only status polls) |
 | `sys.save_delay_ms` | 3000 | 0 | 600000 | ms | write settings to flash this long after the last change |
 
 ## Debug

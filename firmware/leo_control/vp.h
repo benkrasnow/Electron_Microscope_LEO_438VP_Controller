@@ -2,6 +2,7 @@
 // its comms watchdog, TO state requests, HP/MC target, watchdog-reset recovery.
 #pragma once
 #include "link.h"
+#include "board.h"
 
 class Vp {
 public:
@@ -19,6 +20,9 @@ public:
   void exit();                   // TO 10 (then TO 3 automatically at state 4)
   void setTarget(float pa);      // MC, HP
   void reset();                  // RE 0
+  // Handshake (RE 0 if needed, ST timeouts, LP state, target). Refused during a VP transition.
+  const char* initialize(bool dry = false);
+  BoardInit initState() const;
 
   bool online() const { return link.online && gpValid_; }
   bool ready() const { return online() && hsDone_; }
@@ -52,6 +56,7 @@ private:
   int gauge_ = 0, st_ = -1, req_ = -1, v8_ = 0, v14_ = 0, err_ = 0;
   uint32_t lastPoll_ = 0, rejects_ = 0, hsRetryMs_ = 0;
   bool exiting_ = false;
+  bool fresh_ = false, initReq_ = false;   // in POWER_UP waiting for Initialize; Initialize asked for
 };
 
 extern Vp vp;

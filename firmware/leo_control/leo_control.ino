@@ -30,6 +30,7 @@ static void buttonAction(int i) {
     case 4: stg.stop(); uiMessage("Stage stopped", false); break;
     case 5: err = machine.ehtOff(); break;
     case 6: machine.abort(); break;
+    case 7: err = machine.initialize(); if (!err) uiMessage("Initializing the control boards", false); break;
     default: break;
   }
   if (err) uiMessage(err, true);
@@ -83,7 +84,10 @@ void setup() {
   settingsBegin();
   logf(LV_INFO, "sys", "%s %s start", FW_NAME, FW_VERSION);
   if (CrashReport) logf(LV_WARN, "sys", "restarted after a crash (details: CrashReport over USB)");
-  eo.begin();             // EO first: lenses and scan come back immediately after a reset
+  // No link sends anything at start-up but status polls: boards still running from before this
+  // restart (firmware upload, reboot) are adopted as they are; power-cycled boards wait for
+  // Initialize (touch INIT, a front-panel button, USB "init"), or sys.auto_init = 1.
+  eo.begin();
   eht.begin();
   stg.begin();
   vp.begin();

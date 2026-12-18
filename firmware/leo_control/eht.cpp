@@ -64,6 +64,7 @@ void Eht::cmd(const char* s, uint8_t tag) { link.push(s, tag); }
 
 void Eht::cmdO(int w) {
   char b[12]; snprintf(b, sizeof b, ".O%04X", w & 0xFFFF); cmd(b); wordSent_ = w;
+  if (si(ST_EHT_WORD) != (w & 0xFFFF)) settingSet(ST_EHT_WORD, w & 0xFFFF);
 }
 void Eht::cmdE(float kv) {
   char b[12]; snprintf(b, sizeof b, ".E%03X", clamp12(lroundf(kv * 100.0f) - 2)); cmd(b); kvCur_ = kv;
@@ -96,6 +97,64 @@ void Eht::markFilOff() {
   filOffMs_ = millis();
   unsigned long t = rtc_get();
   if (t > 1600000000UL) settingSet(ST_FIL_OFF_T, t);
+}
+
+// kV / filament changes with the beam on: a restart in the middle of one leaves the
+// applied value unknown, so state.beam says "in transition" until it ends.
+void Eht::setRamping(bool on) {
+  int st = on ? 2 : (beam_ == BEAM_ON ? 1 : beam_ == BEAM_EHT_OFF ? 3 : beam_ == BEAM_OFF ? 0 : 2);
+  if (si(ST_BEAM) != st) settingSet(ST_BEAM, st);
+}
+
+BoardInit Eht::initState() const {
+  if (fresh_) return initReq_ ? BI_INIT : BI_FRESH;
+  if (startupDone_) return BI_RUNNING;
+  return BI_NOLINK;                              // start-up check still running
+}
+
+const char* Eht::initialize(bool dry) {
+  if (!link.online || !sbValid_) return "EHT link down";
+  if (beam_ != BEAM_OFF || seq_ != SQ_NONE) return "turn the beam off before initializing the EHT set";
+  if (dry) return nullptr;
+  initReq_ = true;
+  fresh_ = true;                   // also re-initializes a running set (beam off)
+  startupDone_ = false;
+  return nullptr;
+}
+
+// Start-up sequence of a fresh set (as LEO-32 at start-up): clear latched flags, idle word,
+// emission 0; .T .A .C .1-.3 follow through reconcile.
+void Eht::runInit() {
+  initReq_ = false;
+  fresh_ = false;
+  filCur_ = 0;
+  shutdownAllOff_ = false;
+  cmd(".R");
+  cmdO(idleWord());
+  cmdB(0);
+  cmd("?S", T_STATUS);
+  needRestore_ = true;
+  startupDone_ = true;
+  logf(LV_INFO, "eht", "EHT set initialized");
+}
+
+// After a restart of the box with the set still running: what it holds is what was last sent.
+void Eht::adoptSent() {
+  const int oE = si(EHT_O_EHT), oF = si(EHT_O_FIL);
+  int w = si(ST_EHT_WORD);
+  if (w == 0) {                                  // never saved: assume the steady word for the state
+    w = beam_ == BEAM_ON ? (idleWord() | oE | oF) : beam_ == BEAM_EHT_OFF ? (si(EHT_O_BASE) | oF) : idleWord();
+  }
+  wordSent_ = w;
+  shutdownAllOff_ = (w == si(EHT_O_BASE));
+  kvCur_ = kvSettled_ = sf(OP_KV);
+  filCur_ = (w & oF) ? (int)si(OP_FIL_MA) : 0;
+  emisSent_ = beam_ == BEAM_ON ? clamp12(lroundf(sf(OP_EMIS_UA) * 10)) : 0;
+  collSent_ = clamp12(2048 + lroundf(sf(OP_COLL_V) * 5));
+  for (int ch = 1; ch <= 3; ch++) pmSent_[ch - 1] = clamp12(si((SettingId)(OP_PM1 + ch - 1)));
+  typeSent_ = si(EHT_FILTYPE);
+  anodeSent_ = si(EHT_ANODE);
+  needRestore_ = false;
 }
 
 // ---------------------------------------------------------------- operator actions
@@ -178,6 +237,14 @@ void Eht::handleStatus(uint8_t bb) {
   sb_ = bb;
   sbValid_ = true;
 
+  if (!startupDone_) return;                          // start-up / waiting for Initialize: observe only
+  if ((bb & 0x08) && !(prev & 0x08) && !si(SYS_AUTO_INIT)) {
+    // The set restarted (power cycle): its supplies are off and its settings gone.
+    logf(beam_ != BEAM_OFF ? LV_FAULT : LV_WARN, "eht", "EHT set restarted: press Initialize");
+    if (beam_ != BEAM_OFF) abruptOff("EHT set restarted");
+    startupDone_ = false; fresh_ = true;
+    return;
+  }
   if (bb & 0x0E) {                                    // latched faults
     uint8_t fresh = bb & ~prev;
     if (fresh & 0x04) logf(LV_FAULT, "eht", "filament blown");
@@ -237,38 +304,41 @@ void Eht::runSeq() {
 
   switch (seq_) {
   case SQ_STARTUP:
-    if (step_ == 0) {                 // ?S before .R, so a reset of the set is still visible
+    // Status polls only. A set that kept running is adopted without a command; a set that
+    // restarted (flag 0x08) waits for Initialize. The only commands sent here are the safety
+    // cut-off for a beam that cannot be adopted (vacuum inhibit, restart mid-ramp).
+    if (step_ == 0) {
       cmd("?S", T_STATUS); cmd("?H", T_ID);
       step_ = 1;
     } else {
-      if (!link.online) { seq_ = SQ_NONE; startupRetryMs_ = millis() + (uint32_t)(sf(EHT_POLL_S) * 1000); return; }
+      if (!link.online || !sbValid_) { seq_ = SQ_NONE; startupRetryMs_ = millis() + (uint32_t)(sf(EHT_POLL_S) * 1000); return; }
+      seq_ = SQ_NONE;
       int pers = si(ST_BEAM);
       bool setReset = sb_ & 0x08, inh = sb_ & 0x10;
-      if ((pers == 1 || pers == 3) && !setReset && !inh) {
-        kvCur_ = kvSettled_ = kvT; filCur_ = filT;
-        beam_ = pers == 1 ? BEAM_ON : BEAM_EHT_OFF;
-        int w = pers == 1 ? (idleWord() | oE | oF) : (base | oF);
-        cmdO(w);
-        cmd(".R");
-        if (pers == 1) { cmdE(kvT); cmdB(sf(OP_EMIS_UA)); }
-        cmdF(filT);
-        logf(LV_INFO, "eht", "adopted running beam after restart (%s)", pers == 1 ? "beam on" : "EHT off, filament lit");
-      } else {
-        if (pers != 0) {
-          logf(LV_WARN, "eht", "beam state after restart unknown or lost: supplies off");
-          cmdB(0); cmdO(base); cmdF(si(EHT_FIL_OFF_MA));
-          markFilOff();
-          beam_ = BEAM_ON;           // force the persisted state update below
-          setBeam(BEAM_OFF);
-        }
-        filCur_ = 0;
-        if (sb_ & 0x0E) cmd(".R");
-        cmdO(idleWord());
-        cmdB(0);
+      if (setReset) {
+        if (pers != 0) { markFilOff(); beam_ = BEAM_ON; setBeam(BEAM_OFF); }
+        beam_ = BEAM_OFF;
+        fresh_ = true;
+        logf(LV_INFO, "eht", "EHT set was power-cycled: waiting for Initialize");
+        if (si(SYS_AUTO_INIT)) initReq_ = true;
+        return;
       }
-      needRestore_ = true;           // send .T .A .C .1-.3 through reconcile
+      if (pers == 1 || pers == 3) beam_ = pers == 1 ? BEAM_ON : BEAM_EHT_OFF;
+      else beam_ = BEAM_OFF;
+      if (pers == 2 || ((pers == 1 || pers == 3) && inh)) {
+        adoptSent();
+        logf(LV_WARN, "eht", pers == 2 ? "restart during a beam sequence: supplies off" : "beam was on but the vacuum inhibit is active: supplies off");
+        cmdB(0); cmdO(base); cmdF(si(EHT_FIL_OFF_MA));
+        markFilOff();
+        beam_ = BEAM_ON;           // force the persisted state update below
+        setBeam(BEAM_OFF);
+        filCur_ = 0;
+        shutdownAllOff_ = true;
+      } else {
+        adoptSent();
+        logf(LV_INFO, "eht", "adopted the running EHT set (%s), nothing sent", pers == 1 ? "beam on" : pers == 3 ? "EHT off, filament lit" : "beam off");
+      }
       startupDone_ = true;
-      seq_ = SQ_NONE;
     }
     break;
 
@@ -393,12 +463,12 @@ void Eht::runSeq() {
       cmdE(nextKvStep(kvCur_, kvT));
       snprintf(activity_, sizeof activity_, "EHT %.1f kV", kvCur_);
       wait(ramp);
-    } else { kvSettled_ = kvCur_; activity_[0] = 0; seq_ = SQ_NONE; }
+    } else { kvSettled_ = kvCur_; activity_[0] = 0; seq_ = SQ_NONE; setRamping(false); }
     break;
 
   case SQ_FIL: {
     int d = filT - filCur_, st = si(EHT_FIL_SLOW_STEP);
-    if (d == 0) { activity_[0] = 0; seq_ = SQ_NONE; break; }
+    if (d == 0) { activity_[0] = 0; seq_ = SQ_NONE; setRamping(false); break; }
     cmdF(filCur_ + (d > st ? st : (d < -st ? -st : d)));
     wait(ramp);
     break;
@@ -440,10 +510,10 @@ void Eht::reconcile() {
     if (pmSent_[ch - 1] != v) cmdPM(ch, v);
   }
   if (beam_ == BEAM_ON) {
-    if (fabsf(kvCur_ - sf(OP_KV)) > 0.001f) startSeq(SQ_KV);
-    else if (filCur_ != si(OP_FIL_MA)) startSeq(SQ_FIL);
+    if (fabsf(kvCur_ - sf(OP_KV)) > 0.001f) { setRamping(true); startSeq(SQ_KV); }
+    else if (filCur_ != si(OP_FIL_MA)) { setRamping(true); startSeq(SQ_FIL); }
   } else if (beam_ == BEAM_EHT_OFF && filCur_ != si(OP_FIL_MA)) {
-    startSeq(SQ_FIL);
+    setRamping(true); startSeq(SQ_FIL);
   } else if (beam_ == BEAM_OFF) {
     kvSettled_ = sf(OP_KV);
   }
@@ -452,10 +522,12 @@ void Eht::reconcile() {
 void Eht::service() {
   link.service();
   uint32_t now = millis();
-  if (!startupDone_ && seq_ == SQ_NONE && (int32_t)(now - startupRetryMs_) >= 0) startSeq(SQ_STARTUP);
+  if (fresh_ && !initReq_ && si(SYS_AUTO_INIT) && link.online) initReq_ = true;
+  if (fresh_ && initReq_ && seq_ == SQ_NONE && link.idle()) runInit();
+  if (!startupDone_ && !fresh_ && seq_ == SQ_NONE && (int32_t)(now - startupRetryMs_) >= 0) startSeq(SQ_STARTUP);
   runSeq();
   reconcile();
-  if (startupDone_ && !link.inflight() && link.queued() == 0 &&
+  if ((startupDone_ || fresh_) && !link.inflight() && link.queued() == 0 &&
       now - lastPollMs_ >= (uint32_t)(sf(EHT_POLL_S) * 1000)) {
     lastPollMs_ = now;
     cmd("?S", T_STATUS);

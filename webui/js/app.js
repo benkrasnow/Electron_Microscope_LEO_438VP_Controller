@@ -108,6 +108,11 @@ box.addEventListener("reply", (e) => { if ($("trUsb").checked) trafficLine(`usb 
 function render() {
   const on = !!st;
   for (const b of document.querySelectorAll(".sidebar button, .sidebar input, .sidebar select, .detbar input")) b.disabled = !on;
+  // Boards found power-cycled after a restart of the control box wait for Initialize.
+  const ini = st && st.init;
+  const fresh = ini ? [["eht", "EHT"], ["stg", "stage/vacuum"], ["vp", "VP"], ["eo", "EO"]].filter(([k]) => ini[k] === "needs init").map(([, n]) => n) : [];
+  $("btnInit").hidden = !(ini && ini.need);
+  $("btnInit").title = fresh.length ? `Power-cycled, waiting for their start-up sequence: ${fresh.join(", ")}` : "";
   if (!st) {
     for (const id of ["chipVacTxt", "chipBeamTxt", "chipModeTxt"]) $(id).textContent = "–";
     for (const id of ["chipVac", "chipBeam"]) chip($(id), null);
@@ -201,7 +206,8 @@ function vacSystemState(s) {
   const vpName = vp.link ? `VP controller: ${vp.name} (${vp.st})` : "VP controller: no link";
   const R = (text, cls, sub = vpName, busy = false) => ({ text, cls, sub, busy });
   if (!vac.link) return R("No link", "bad", "Stage/vacuum controller not answering");
-  if (!vac.cfg) return R("Starting up", "warn", "Configuring the stage/vacuum controller", true);
+  if (!vac.cfg && s.init && s.init.stg === "needs init") return R("Needs Initialize", "warn", "Stage/vacuum controller was power-cycled: press Initialize boards");
+  if (!vac.cfg) return R("Starting up", "warn", s.init && s.init.stg === "initializing" ? "Configuring the stage/vacuum controller" : "Checking the stage/vacuum controller", true);
   // A sequence that is still taking the beam off / cooling the filament comes first.
   const act = sys.act || "";
   if (sys.op === "vent" && vac.st !== "WVT" && vac.st !== "NSP") return R("Preparing to vent", "warn", act, true);
@@ -265,6 +271,11 @@ addEventListener("resize", drawScalebar);
 setInterval(() => { $("clock").textContent = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); }, 1000);
 
 // ---------------------------------------------------------------- operator controls
+$("btnInit").onclick = () => {
+  const ini = st && st.init;
+  const names = ini ? [["eht", "EHT set"], ["stg", "stage/vacuum controller"], ["vp", "VP controller"], ["eo", "EO board"]].filter(([k]) => ini[k] === "needs init").map(([, n]) => n) : [];
+  if (confirm(`Send the start-up sequence to: ${names.join(", ") || "the power-cycled boards"}?`)) sendQ("init");
+};
 $("btnPump").onclick = () => sendQ("pump");
 $("btnVent").onclick = async () => {
   if (await confirmDlg("Vent the chamber?", "The beam goes off and the filament cools first, the stage lowers Z, then the chamber vents.", "Vent")) sendQ("vent");

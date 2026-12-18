@@ -71,6 +71,22 @@ void StgVac::activeLimits(long lo[5], long hi[5]) const {
   }
 }
 
+BoardInit StgVac::initState() const {
+  if (configured_) return BI_RUNNING;
+  if (cfgRun_) return BI_INIT;
+  if (fresh_) return BI_FRESH;
+  return BI_NOLINK;
+}
+
+const char* StgVac::initialize(bool dry) {
+  if (!link.online) return "stage/vacuum link down";
+  if (moving() || homing()) return "stage is moving";
+  if (cfgRun_) return "already initializing";
+  if (dry) return nullptr;
+  initReq_ = true;
+  return nullptr;
+}
+
 // Start-up configuration, in the original order (spec §6.1). Returns false past the end.
 bool StgVac::configCmd(int i, char* b, size_t n, uint8_t& tag) {
   tag = T_GEN;
@@ -248,7 +264,8 @@ void StgVac::parseVT(const char* r) {
     vac_ = s;
     logf(s == VS_SPE ? LV_WARN : LV_INFO, "vac", "vacuum %s -> %s", vacCode(old), vacName());
     bool air = !(s == VS_SP || s == VS_SPVR);
-    if (configured_ && s != VS_SPE && (!limitsValid_ || air != airLimits_)) sendLimits();
+    if (adoptLimits_ && s != VS_SPE) { airLimits_ = air; adoptLimits_ = false; }
+    else if (configured_ && s != VS_SPE && (!limitsValid_ || air != airLimits_)) sendLimits();
   }
 }
 
@@ -284,7 +301,7 @@ void StgVac::onReply(uint8_t tag, bool ok, const char* cmd, const char* r) {
   if (!ok) {
     if (wasOnline_) logf(LV_WARN, "stg", "no reply to %s: link down", cmd);
     wasOnline_ = false;
-    if (!configured_) { cfgIdx_ = -1; link.clearQueue(); }
+    if (cfgRun_) { cfgIdx_ = -1; link.clearQueue(); }
     return;
   }
   if (!wasOnline_) { wasOnline_ = true; logf(LV_INFO, "stg", "link up"); needVS_ = true; }
@@ -299,7 +316,7 @@ void StgVac::onReply(uint8_t tag, bool ok, const char* cmd, const char* r) {
     case T_VT: parseVT(r); break;
     case T_CFGEND:
       parseVT(r);
-      configured_ = true;
+      configured_ = true; cfgRun_ = false; fresh_ = false;
       sendLimits();
       logf(LV_INFO, "stg", "configured (comms %s, vacuum %s)", vx_, vv_);
       snprintf(ver_, sizeof ver_, "%s/%s", vx_, vv_);
@@ -311,10 +328,20 @@ void StgVac::onReply(uint8_t tag, bool ok, const char* cmd, const char* r) {
       if (vsValid_ && old0 != vs_[0]) logf(LV_INFO, "vac", "inhibits %02X -> %02X", old0, vs_[0]);
       vsValid_ = true;
       if (vs_[2] & 0x01) logf(LV_WARN, "vac", "Penning gauge failure");
-      // b1 = 02 (EDX) reappears after a controller power-up until .CF N: configure again.
-      if (configured_ && (vs_[1] & 0x02)) {
-        logf(LV_WARN, "stg", "controller restarted: configuring again");
-        configured_ = false; cfgIdx_ = -1; limitsValid_ = false; swSent_ = 0;
+      // b1 = 02 (EDX) is set from a controller power-up until .CF N is sent.
+      if (!configured_ && !cfgRun_ && !fresh_) {          // first look after a restart of the box
+        if (vs_[1] & 0x02) {
+          fresh_ = true;
+          logf(LV_INFO, "stg", "stage/vacuum controller was power-cycled: waiting for Initialize");
+        } else {
+          configured_ = true;                              // adopt: it kept its configuration
+          adoptLimits_ = adoptSw_ = true;
+          limitsValid_ = true;
+          logf(LV_INFO, "stg", "adopted the running stage/vacuum controller, nothing sent");
+        }
+      } else if (configured_ && (vs_[1] & 0x02)) {
+        logf(LV_WARN, "stg", si(SYS_AUTO_INIT) ? "controller restarted: configuring again" : "controller restarted: press Initialize");
+        configured_ = false; fresh_ = true; cfgIdx_ = -1; limitsValid_ = false; swSent_ = 0;
       }
       break;
     }
@@ -344,6 +371,21 @@ void StgVac::service() {
   if (link.inflight() || link.queued() > 0) { if (configured_) homeService(); return; }
   uint32_t now = millis();
 
+  if (!configured_ && !cfgRun_) {
+    if (initReq_ || (fresh_ && si(SYS_AUTO_INIT))) {
+      initReq_ = false; cfgRun_ = true; cfgIdx_ = -1;
+      logf(LV_INFO, "stg", "initializing the stage/vacuum controller");
+    } else {
+      // Status polls only, until the controller is adopted or Initialize is pressed.
+      if (!vsValid_ || needVS_) {
+        if (now - lastVT_ < (uint32_t)si(STG_POLL_MS) && !needVS_) return;
+        lastVT_ = now; needVS_ = false; link.push(".VS", T_VS); return;
+      }
+      if (now - lastVT_ >= (uint32_t)si(STG_POLL_MS)) { lastVT_ = now; link.push(".VT", T_VT); return; }
+      if (now - lastSD_ >= (uint32_t)si(STG_POLL_MS)) { lastSD_ = now; link.push(".SD", T_SD); }
+      return;
+    }
+  }
   if (!configured_) {
     if (cfgIdx_ < 0) {
       if (now - lastVT_ < (uint32_t)si(STG_POLL_MS)) return;      // retry pace while offline
@@ -359,6 +401,12 @@ void StgVac::service() {
     return;
   }
 
+  if (initReq_) {                                   // Initialize on a running controller: configure again
+    initReq_ = false;
+    configured_ = false; cfgRun_ = true; cfgIdx_ = -1; limitsValid_ = false; swSent_ = 0;
+    logf(LV_INFO, "stg", "initializing the stage/vacuum controller");
+    return;
+  }
   homeService();
   if (link.queued() > 0) return;
   if (needVS_) { needVS_ = false; link.push(".VS", T_VS); return; }
@@ -370,7 +418,8 @@ void StgVac::service() {
   if (mag_ > 0) {
     long nm = lround(sd(STG_JOY_FIELD_M) * sd(STG_JOY_GAIN) / mag_ / 1e-9);
     if (nm < 1) nm = 1;
-    if (swSent_ == 0 || fabs((double)nm - swSent_) > sd(STG_JOY_HYST) * swSent_) {
+    if (adoptSw_) { adoptSw_ = false; swSent_ = nm; }
+    else if (swSent_ == 0 || fabs((double)nm - swSent_) > sd(STG_JOY_HYST) * swSent_) {
       char b[24];
       snprintf(b, sizeof b, ".SW %ld", nm);
       link.push(b, T_GEN);

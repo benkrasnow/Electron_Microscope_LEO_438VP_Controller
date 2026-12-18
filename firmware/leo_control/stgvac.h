@@ -3,6 +3,7 @@
 // stage moves and homing, joystick pixel size (.SW).
 #pragma once
 #include "link.h"
+#include "board.h"
 
 enum VacState : uint8_t { VS_UNKNOWN, VS_NSP, VS_WTUS, VS_WP, VS_SP, VS_SPVR, VS_SPE, VS_WVT, VS_OTHER };
 
@@ -24,6 +25,9 @@ public:
   const uint8_t* vsBytes() const { return vs_; }
   bool vacReady() const;                // SPVR and all inhibits released
   bool configured() const { return configured_; }
+  // Start-up configuration (as LEO-32 at start-up). Refused while the stage moves.
+  const char* initialize(bool dry = false);
+  BoardInit initState() const;
   bool pump();
   bool vent();
   const char* version() const { return ver_; }
@@ -60,6 +64,8 @@ private:
   void homeService();
 
   bool configured_ = false, wasOnline_ = false;
+  bool fresh_ = false, initReq_ = false, cfgRun_ = false;   // power-cycled / Initialize asked / configuring
+  bool adoptLimits_ = false, adoptSw_ = false;              // adopted: take limits and .SW as already sent
   int cfgIdx_ = -1;                     // -1: not started
   VacState vac_ = VS_UNKNOWN;
   long gauge_ = 0;
