@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LEO 438VP old control system</title>
+<meta name="claude:search" content="Block diagram of the original LEO 438VP scanning electron microscope control system. A Windows 98 PC with an ISA image-processor board drives the EHT, electron-optics, stage and vacuum boards over fiber, and the VP board over RS-232, alongside a drawing of the column, detectors and vacuum system. An engineering schematic in the style of a system block diagram.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@600&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0b1726);--ink:light-dark(#10223a,#e4ecf5);--sky:#4fb3e8;
+--panel:light-dark(#f2f7fb,#13243a);--line:light-dark(#9aa9b8,#4b607a);--fib:#e8730c;--cu:light-dark(#2f6fd0,#79a8ff);
+--vid:light-dark(#8a3ec9,#c99af2);--ilk:light-dark(#c8371e,#ff7a62);--pipe:light-dark(#b9c2cc,#47586d);--muted:light-dark(#4d5f75,#a9b8c9)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+header{background:var(--sky);color:#10223a;padding:28px 16px 24px}
+header div,main{max-width:1240px;margin:0 auto}
+h1{font:600 clamp(28px,4vw,44px)/1.05 Outfit,Inter,sans-serif;margin:0 0 10px}
+header p{margin:0;max-width:70ch}
+main{padding:20px 16px 48px}
+figure{margin:0}
+.scroll{overflow-x:auto}
+svg{display:block;width:100%;min-width:900px;height:auto;color:var(--ink)}
+figcaption{color:var(--muted);font-size:14px;margin-top:8px;max-width:80ch}
+.legend{display:flex;flex-wrap:wrap;gap:8px 22px;margin:14px 0 4px;font-size:14px}
+.legend span{display:inline-flex;align-items:center;gap:8px}
+.legend i{display:inline-block;width:30px;height:0;border-top:3px solid}
+h2{font:600 24px/1.2 Outfit,Inter,sans-serif;margin:34px 0 10px}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-weight:600}
+ul{padding-left:20px;max-width:80ch}
+/* svg */
+.t{font:12.5px Inter,sans-serif;fill:currentColor}
+.ts{font:11.5px Inter,sans-serif;fill:var(--muted)}
+.tt{font:600 13px Inter,sans-serif;fill:currentColor}
+.th{font:600 16px Outfit,Inter,sans-serif;fill:currentColor}
+.ilkt{fill:var(--ilk)}
+.bx,.sw{fill:var(--panel);stroke:var(--line);stroke-width:1.2}
+.pc{fill:none;stroke:currentColor;stroke-width:2}
+.isa{fill:none;stroke:var(--line);stroke-width:1.2;stroke-dasharray:5 3}
+.halo{fill:none;stroke:var(--bg);stroke-width:7}
+.w{fill:none;stroke-width:2;stroke-linejoin:round}
+.fib{stroke:var(--fib)} .cu{stroke:var(--cu)} .drv{stroke:currentColor;stroke-width:1.5}
+.vid{stroke:var(--vid)} .ilk{stroke:var(--ilk);stroke-dasharray:6 4} .int{stroke:var(--line);stroke-width:1.4}
+.unk{stroke-dasharray:4 3} .bun{stroke-width:4}
+.port.cu{fill:var(--cu);stroke:none} .port.fib{fill:var(--fib);stroke:none}
+.gun{fill:var(--panel);stroke:currentColor;stroke-width:1.5}
+.fil{fill:none;stroke:var(--fib);stroke-width:2.5}
+.elec{fill:none;stroke:currentColor;stroke-width:2.5}
+.tube{fill:var(--panel);stroke:var(--line)}
+.beam{fill:none;stroke:var(--sky);stroke-width:2;stroke-dasharray:3 3}
+.lens{fill:var(--line);stroke:none}
+.apt{fill:none;stroke:currentColor;stroke-width:3}
+.chamber{fill:none;stroke:currentColor;stroke-width:2.5}
+.spec{fill:var(--fib)}
+.det{fill:none;stroke:var(--vid);stroke-width:3}
+.lp{fill:none;stroke:var(--sky);stroke-width:5;opacity:.8}
+.scint{fill:var(--sky)}
+.grid{fill:none;stroke:currentColor;stroke-width:2;stroke-dasharray:3 3}
+.pmt{fill:var(--panel);stroke:var(--vid);stroke-width:1.6}
+.pipe{fill:none;stroke:var(--pipe);stroke-width:8;stroke-linejoin:round}
+.pump{fill:var(--panel);stroke:currentColor;stroke-width:1.6}
+.valve{fill:var(--bg);stroke:currentColor;stroke-width:1.6} .valve.unk{stroke-dasharray:3 2}
+.tag.vac{fill:var(--cu)} .tag.vp{fill:var(--ilk)}
+.tagt{font:600 10.5px Inter,sans-serif;fill:#fff}
+</style></head><body>
+<header><div>
+<h1>The original LEO 438VP control system</h1>
+<p>One Windows 98 PC runs everything. Its ISA image-processor board talks to the EHT, electron-optics and stage boards over fiber, the stage board relays to the vacuum board over a second fiber pair, and the VP board hangs off the PC's COM2 on copper RS-232, although it has a fiber port too.</p>
+</div></header>
+<main>
+<div class="legend" aria-label="Line types">
+<span><i style="border-color:var(--fib)"></i>fiber</span>
+<span><i style="border-color:var(--cu)"></i>RS-232 copper</span>
+<span><i style="border-color:currentColor"></i>power / drive cable</span>
+<span><i style="border-color:var(--vid)"></i>detector signal</span>
+<span><i style="border-color:var(--ilk);border-top-style:dashed"></i>hardware interlock</span>
+<span><i style="border-color:var(--pipe);border-top-width:7px"></i>vacuum line</span>
+<span><i style="border-color:var(--sky);border-top-width:5px"></i>light pipe</span>
+</div>
+<figure>
+<div class="scroll">
+<svg viewBox="0 0 1560 1040" role="img" aria-label="Block diagram: a Pentium PC with an ISA image-processor board connects by fiber to the EHT supply, the EO board (three transmit fibers, one receive) and the stage board, which is cascaded by fiber to the vacuum board. COM2 connects by RS-232 copper to the VP board, which also has an unused fiber port. On the right, the column with gun, condensers, aperture, scan coils, stigmator and objective, the chamber with SE and VPSE detectors, PMTs and switchbox, and the turbo, rotary pump and valves.">
+<defs>
+<marker id="a-fib" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--fib)"/></marker>
+<marker id="s-fib" viewBox="0 0 10 10" refX="1" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto"><path d="M10,0 L0,5 L10,10 z" fill="var(--fib)"/></marker>
+<marker id="a-cu" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--cu)"/></marker>
+<marker id="s-cu" viewBox="0 0 10 10" refX="1" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto"><path d="M10,0 L0,5 L10,10 z" fill="var(--cu)"/></marker>
+<marker id="a-drv" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker>
+<marker id="a-vid" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--vid)"/></marker>
+<marker id="a-ilk" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--ilk)"/></marker>
+</defs>
+<rect x="20" y="40" width="320" height="800" rx="6" class="pc"/>
+<text x="32" y="66" class="th" text-anchor="start">Pentium PC · Windows 98</text>
+<rect x="36" y="78" width="135" height="40" rx="6" class="sw"/>
+<text x="48" y="96" class="tt" text-anchor="start">LEO-32</text>
+<text x="48" y="114" class="t" text-anchor="start">main UI, all control</text>
+<rect x="185" y="78" width="139" height="40" rx="6" class="sw"/>
+<text x="197" y="96" class="tt" text-anchor="start">hpapp32</text>
+<text x="197" y="114" class="t" text-anchor="start">VP panel, polls COM2</text>
+<rect x="36" y="130" width="288" height="600" rx="6" class="isa"/>
+<text x="48" y="152" class="tt" text-anchor="start">ISA image-processor (IP) board</text>
+<rect x="52" y="166" width="272" height="66" rx="6" class="bx"/>
+<text x="64" y="185" class="tt" text-anchor="start">TMS34020 GSP</text>
+<text x="64" y="203" class="t" text-anchor="start">system control, display, 2 UARTs</text>
+<rect x="52" y="286" width="272" height="100" rx="6" class="bx"/>
+<text x="64" y="305" class="tt" text-anchor="start">ADSP-21xx DSP</text>
+<text x="64" y="323" class="t" text-anchor="start">remote register bus to the EO board</text>
+<rect x="52" y="640" width="272" height="86" rx="6" class="bx"/>
+<text x="64" y="659" class="tt" text-anchor="start">Video ADC + frame store</text>
+<text x="64" y="677" class="t" text-anchor="start">contrast = video amplifier gain</text>
+<text x="64" y="693" class="t" text-anchor="start">capture limit 1024 × 768</text>
+<path d="M52,214 L44,214 L44,486 L324,486" class="halo"/>
+<path d="M52,214 L44,214 L44,486 L324,486" class="w int"/>
+<text x="60" y="480" class="ts" text-anchor="start">UART B (GSP)</text>
+<rect x="36" y="760" width="288" height="56" rx="6" class="bx"/>
+<text x="48" y="779" class="tt" text-anchor="start">COM2 · RS-232</text>
+<text x="48" y="797" class="t" text-anchor="start">motherboard serial port, DE-9</text>
+<rect x="420" y="150" width="280" height="136" rx="6" class="bx"/>
+<text x="432" y="169" class="tt" text-anchor="start">EHT / gun supply (M08)</text>
+<text x="432" y="187" class="t" text-anchor="start">accelerating voltage 1–30 kV</text>
+<text x="432" y="203" class="t" text-anchor="start">tungsten filament, emission (bias)</text>
+<text x="432" y="219" class="t" text-anchor="start">SE collector bias</text>
+<text x="432" y="235" class="t" text-anchor="start">PM HV (brightness), scintillator HV</text>
+<rect x="420" y="296" width="280" height="160" rx="6" class="bx"/>
+<text x="432" y="315" class="tt" text-anchor="start">EO board (Condensed EO Control)</text>
+<text x="432" y="333" class="t" text-anchor="start"></text>
+<text x="432" y="349" class="t" text-anchor="start"></text>
+<text x="432" y="365" class="t" text-anchor="start"></text>
+<text x="432" y="381" class="t" text-anchor="start"></text>
+<text x="432" y="397" class="t" text-anchor="start">scan generator: X ramp, Y per line</text>
+<text x="432" y="413" class="t" text-anchor="start">lens + stig DACs, scan-coil weights</text>
+<text x="432" y="429" class="t" text-anchor="start">external scan input ±10 V</text>
+<text x="432" y="338" class="ts" text-anchor="start">F1 frame gate</text>
+<text x="432" y="352" class="ts" text-anchor="start">F2 line gate</text>
+<text x="432" y="366" class="ts" text-anchor="start">F3 register writes 3.69 Mbit/s</text>
+<text x="432" y="380" class="ts" text-anchor="start">F4 read replies</text>
+<rect x="420" y="472" width="280" height="66" rx="6" class="bx"/>
+<text x="432" y="491" class="tt" text-anchor="start">Stage board (comms CPU)</text>
+<text x="432" y="509" class="t" text-anchor="start">5-axis motor drive</text>
+<rect x="560" y="552" width="140" height="26" rx="6" class="bx"/>
+<text x="630" y="569" class="t" text-anchor="middle">joystick</text>
+<rect x="420" y="600" width="280" height="100" rx="6" class="bx"/>
+<text x="432" y="619" class="tt" text-anchor="start">Vacuum board (vacuum CPU)</text>
+<text x="432" y="637" class="t" text-anchor="start">rotary, turbo, vent, Penning gauge</text>
+<text x="432" y="653" class="t" text-anchor="start">state NSP → … → SPVR (ready)</text>
+<text x="432" y="669" class="t" text-anchor="start">interlock relays</text>
+<rect x="420" y="726" width="280" height="210" rx="6" class="bx"/>
+<text x="432" y="745" class="tt" text-anchor="start">VP board (98/46, 68HC705C8)</text>
+<text x="432" y="768" class="t" text-anchor="start">DE-9 RS-232 (PL2): in use</text>
+<text x="432" y="800" class="t" text-anchor="start">fiber TX1 / RX1, HFBR-1524 / 2524:</text>
+<text x="432" y="816" class="t" text-anchor="start">fitted but unused</text>
+<text x="432" y="836" class="ts" text-anchor="start">DIP switch picks the port for its SCI</text>
+<text x="432" y="862" class="t" text-anchor="start">V8, V14, gas valve, Pirani gauge</text>
+<text x="432" y="878" class="t" text-anchor="start">own state machine, comms watchdog</text>
+<text x="432" y="894" class="t" text-anchor="start">drives the SE / VPSE switchbox</text>
+<path d="M412,756 L428,756 L425,772 L415,772 Z" class="port cu"/>
+<rect x="414" y="792" width="12" height="9" class="port fib"/>
+<rect x="414" y="805" width="12" height="9" class="port fib"/>
+<path d="M324,222 L420,222" class="halo"/>
+<path d="M324,222 L420,222" class="w fib" marker-end="url(#a-fib)"/>
+<path d="M324,234 L420,234" class="halo"/>
+<path d="M324,234 L420,234" class="w fib" marker-start="url(#s-fib)"/>
+<text x="372" y="214" class="ts" text-anchor="middle">UART A</text>
+<path d="M324,334 L420,334" class="halo"/>
+<path d="M324,334 L420,334" class="w fib" marker-end="url(#a-fib)"/>
+<path d="M324,348 L420,348" class="halo"/>
+<path d="M324,348 L420,348" class="w fib" marker-end="url(#a-fib)"/>
+<path d="M324,362 L420,362" class="halo"/>
+<path d="M324,362 L420,362" class="w fib" marker-end="url(#a-fib)"/>
+<path d="M324,376 L420,376" class="halo"/>
+<path d="M324,376 L420,376" class="w fib" marker-start="url(#s-fib)"/>
+<text x="372" y="306" class="ts" text-anchor="middle">3 TX + 1 RX</text>
+<path d="M324,486 L420,486" class="halo"/>
+<path d="M324,486 L420,486" class="w fib" marker-end="url(#a-fib)"/>
+<path d="M324,498 L420,498" class="halo"/>
+<path d="M324,498 L420,498" class="w fib" marker-start="url(#s-fib)"/>
+<text x="372" y="478" class="ts" text-anchor="middle">UART B</text>
+<path d="M452,538 L452,600" class="halo"/>
+<path d="M452,538 L452,600" class="w fib" marker-end="url(#a-fib)"/>
+<path d="M466,538 L466,600" class="halo"/>
+<path d="M466,538 L466,600" class="w fib" marker-start="url(#s-fib)"/>
+<text x="476" y="573" class="ts" text-anchor="start">fiber pair, cascaded</text>
+<path d="M630,552 L630,538" class="halo"/>
+<path d="M630,552 L630,538" class="w drv" marker-end="url(#a-drv)"/>
+<path d="M324,788 L370,788 L370,764 L412,764" class="halo"/>
+<path d="M324,788 L370,788 L370,764 L412,764" class="w cu" marker-end="url(#a-cu)" marker-start="url(#s-cu)"/>
+<text x="346" y="754" class="ts" text-anchor="start">RS-232 copper</text>
+<path d="M414,796 L360,796 L360,812 L414,812" class="halo"/>
+<path d="M414,796 L360,796 L360,812 L414,812" class="w fib unk"/>
+<rect x="1110" y="70" width="120" height="104" rx="8" class="gun"/>
+<polyline points="1155,92 1170,116 1185,92" class="fil"/>
+<path d="M1138,88 L1138,132 L1162,132 M1178,132 L1202,132 L1202,88" class="elec"/>
+<path d="M1132,156 L1162,156 M1178,156 L1208,156" class="elec"/>
+<text x="1244" y="84" class="tt" text-anchor="start">Electron gun</text>
+<text x="1244" y="102" class="t" text-anchor="start">tungsten filament</text>
+<text x="1244" y="120" class="t" text-anchor="start">Wehnelt (bias)</text>
+<text x="1244" y="156" class="t" text-anchor="start">anode</text>
+<text x="1244" y="174" class="ts" text-anchor="start">shift / tilt: manual</text>
+<rect x="1144" y="174" width="52" height="316" class="tube"/>
+<path d="M1170,116 L1170,640" class="beam"/>
+<rect x="1112" y="196" width="32" height="24" rx="3" class="lens"/>
+<rect x="1196" y="196" width="32" height="24" rx="3" class="lens"/>
+<text x="1244" y="212.0" class="t" text-anchor="start">C1 condenser</text>
+<rect x="1112" y="240" width="32" height="24" rx="3" class="lens"/>
+<rect x="1196" y="240" width="32" height="24" rx="3" class="lens"/>
+<text x="1244" y="256.0" class="t" text-anchor="start">C2 condenser</text>
+<path d="M1144,290 L1164,290 M1176,290 L1196,290" class="apt"/>
+<text x="1244" y="294" class="t" text-anchor="start">aperture, manual (30 / 50 µm)</text>
+<rect x="1112" y="306" width="32" height="30" rx="3" class="lens"/>
+<rect x="1196" y="306" width="32" height="30" rx="3" class="lens"/>
+<text x="1244" y="325.0" class="t" text-anchor="start">scan coils A, B</text>
+<rect x="1112" y="350" width="32" height="18" rx="3" class="lens"/>
+<rect x="1196" y="350" width="32" height="18" rx="3" class="lens"/>
+<text x="1244" y="363.0" class="t" text-anchor="start">stigmator (octupole)</text>
+<polygon points="1100,384 1144,384 1144,446 1158,470 1100,470" class="lens"/>
+<polygon points="1240,384 1196,384 1196,446 1182,470 1240,470" class="lens"/>
+<text x="1252" y="432" class="t" text-anchor="start">objective lens</text>
+<path d="M700,392 L1070,392" class="halo"/>
+<path d="M700,392 L1070,392" class="w drv"/>
+<path d="M1070,208 L1070,428" class="w drv"/>
+<path d="M1070,208 L1110,208" class="halo"/>
+<path d="M1070,208 L1110,208" class="w drv" marker-end="url(#a-drv)"/>
+<path d="M1070,252 L1110,252" class="halo"/>
+<path d="M1070,252 L1110,252" class="w drv" marker-end="url(#a-drv)"/>
+<path d="M1070,321 L1110,321" class="halo"/>
+<path d="M1070,321 L1110,321" class="w drv" marker-end="url(#a-drv)"/>
+<path d="M1070,359 L1110,359" class="halo"/>
+<path d="M1070,359 L1110,359" class="w drv" marker-end="url(#a-drv)"/>
+<path d="M1070,428 L1098,428" class="halo"/>
+<path d="M1070,428 L1098,428" class="w drv" marker-end="url(#a-drv)"/>
+<text x="860" y="384" class="ts" text-anchor="start">lenses, scan coils, stig</text>
+<path d="M700,172 L900,172 L900,110 L1108,110" class="halo"/>
+<path d="M700,172 L900,172 L900,110 L1108,110" class="w drv" marker-end="url(#a-drv)"/>
+<text x="910" y="102" class="ts" text-anchor="start">EHT 1–30 kV, filament, bias</text>
+<rect x="1000" y="470" width="340" height="250" rx="4" class="chamber"/>
+<text x="1330" y="494" class="tt" text-anchor="end">specimen chamber</text>
+<rect x="1120" y="652" width="100" height="30" rx="3" class="bx"/>
+<text x="1170" y="672" class="ts" text-anchor="middle">stage X Y Z T R</text>
+<rect x="1146" y="640" width="48" height="12" class="spec"/>
+<ellipse cx="1170" cy="500" rx="28" ry="7" class="det"/>
+<text x="1206" y="516" class="ts" text-anchor="start">VPSE detector</text>
+<path d="M1142,500 L1100,500 L1100,614 L960,614" class="lp"/>
+<rect x="1050" y="538" width="9" height="44" class="scint"/>
+<path d="M1076,526 L1076,594" class="grid"/>
+<path d="M1050,560 L960,560" class="lp"/>
+<text x="1084" y="590" class="ts" text-anchor="start">SE detector:</text>
+<text x="1084" y="604" class="ts" text-anchor="start">collector + scintillator</text>
+<rect x="870" y="546" width="90" height="28" rx="6" class="pmt"/>
+<text x="915" y="565" class="ts" text-anchor="middle">SE PMT</text>
+<rect x="870" y="600" width="90" height="28" rx="6" class="pmt"/>
+<text x="915" y="619" class="ts" text-anchor="middle">VPSE PMT</text>
+<rect x="770" y="735" width="130" height="70" rx="6" class="bx"/>
+<text x="782" y="757" class="tt" text-anchor="start">PMT switchbox</text>
+<text x="782" y="775" class="t" text-anchor="start">relays: SE ↔ VPSE</text>
+<path d="M870,560 L815,560 L815,735" class="halo"/>
+<path d="M870,560 L815,560 L815,735" class="w vid" marker-end="url(#a-vid)"/>
+<path d="M870,614 L845,614 L845,735" class="halo"/>
+<path d="M870,614 L845,614 L845,735" class="w vid" marker-end="url(#a-vid)"/>
+<text x="820" y="548" class="ts" text-anchor="start">PMT signals</text>
+<path d="M770,790 L740,790 L740,714 L324,714" class="halo"/>
+<path d="M770,790 L740,790 L740,714 L324,714" class="w vid" marker-end="url(#a-vid)"/>
+<text x="560" y="708" class="ts" text-anchor="middle">detector video (coax)</text>
+<path d="M700,232 L1030,232 L1030,526 L1074,526" class="halo"/>
+<path d="M700,232 L1030,232 L1030,526 L1074,526" class="w drv" marker-end="url(#a-drv)"/>
+<path d="M700,246 L1016,246 L1016,548 L1048,548" class="halo"/>
+<path d="M700,246 L1016,246 L1016,548 L1048,548" class="w drv" marker-end="url(#a-drv)"/>
+<text x="1008" y="300" class="ts" text-anchor="end">collector bias</text>
+<text x="1008" y="314" class="ts" text-anchor="end">scintillator HV</text>
+<path d="M700,270 L785,270 L785,733" class="halo"/>
+<path d="M700,270 L785,270 L785,733" class="w drv" marker-end="url(#a-drv)"/>
+<text x="790" y="446" class="ts" text-anchor="start">PM HV</text>
+<path d="M700,776 L768,776" class="halo"/>
+<path d="M700,776 L768,776" class="w drv" marker-end="url(#a-drv)"/>
+<path d="M700,612 L714,612 L714,282 L702,282" class="halo"/>
+<path d="M700,612 L714,612 L714,282 L702,282" class="w ilk" marker-end="url(#a-ilk)"/>
+<text x="722" y="560" class="ts ilkt" text-anchor="start">vacuum interlock</text>
+<path d="M700,505 L990,505 L990,667 L1118,667" class="halo"/>
+<path d="M700,505 L990,505 L990,667 L1118,667" class="w drv" marker-end="url(#a-drv)"/>
+<text x="860" y="498" class="ts" text-anchor="start">stage motors</text>
+<path d="M1300,720 L1300,800" class="pipe"/>
+<polygon points="1291,743 1309,743 1291,761 1309,761" class="valve"/>
+<rect x="1314" y="745" width="24.0" height="17" rx="8" class="tag vp"/>
+<text x="1326.0" y="758" class="tagt vp" text-anchor="middle">VP</text>
+<text x="1350" y="740" class="ts" text-anchor="start">V8 chamber</text>
+<text x="1350" y="754" class="ts" text-anchor="start">isolation</text>
+<rect x="1250" y="800" width="100" height="62" rx="6" class="pump"/>
+<text x="1300" y="828" class="t" text-anchor="middle">turbo pump</text>
+<rect x="1278" y="838" width="31.5" height="17" rx="8" class="tag vac"/>
+<text x="1293.75" y="851" class="tagt vac" text-anchor="middle">VAC</text>
+<path d="M1300,784 L1470,784 L1470,200 L1228,200" class="pipe"/>
+<circle cx="1470" cy="420" r="11" class="bx"/>
+<text x="1470" y="424" class="ts" text-anchor="middle">Pe</text>
+<rect x="1488" y="413" width="31.5" height="17" rx="8" class="tag vac"/>
+<text x="1503.75" y="426" class="tagt vac" text-anchor="middle">VAC</text>
+<text x="1452" y="448" class="ts" text-anchor="end">Penning</text>
+<text x="1484" y="250" class="ts" text-anchor="start" transform="rotate(90 1484 250)">gun / column pumping</text>
+<path d="M1300,862 L1300,920" class="pipe"/>
+<polygon points="1291,881 1309,881 1291,899 1309,899" class="valve unk"/>
+<text x="1316" y="894" class="ts" text-anchor="start">backing valve?</text>
+<rect x="1100" y="920" width="260" height="58" rx="8" class="pump"/>
+<text x="1200" y="948" class="t" text-anchor="middle">two-stage rotary pump</text>
+<rect x="1300" y="954" width="31.5" height="17" rx="8" class="tag vac"/>
+<text x="1315.75" y="967" class="tagt vac" text-anchor="middle">VAC</text>
+<path d="M1200,720 L1200,920" class="pipe"/>
+<polygon points="1191,876 1209,876 1191,894 1209,894" class="valve"/>
+<rect x="1214" y="878" width="24.0" height="17" rx="8" class="tag vp"/>
+<text x="1226.0" y="891" class="tagt vp" text-anchor="middle">VP</text>
+<text x="1214" y="912" class="ts" text-anchor="start">V14 VP valve</text>
+<path d="M1040,720 L1040,800" class="pipe"/>
+<polygon points="1031,753 1049,753 1031,771 1049,771" class="valve"/>
+<rect x="1054" y="755" width="24.0" height="17" rx="8" class="tag vp"/>
+<text x="1066.0" y="768" class="tagt vp" text-anchor="middle">VP</text>
+<text x="1040" y="818" class="ts" text-anchor="middle">gas in</text>
+<text x="1054" y="790" class="ts" text-anchor="start">gas valve</text>
+<path d="M1124,720 L1124,856" class="pipe"/>
+<polygon points="1115,821 1133,821 1115,839 1133,839" class="valve"/>
+<rect x="1138" y="823" width="31.5" height="17" rx="8" class="tag vac"/>
+<text x="1153.75" y="836" class="tagt vac" text-anchor="middle">VAC</text>
+<text x="1124" y="874" class="ts" text-anchor="middle">vent (air)</text>
+<path d="M1340,690 L1362,690" class="pipe"/>
+<circle cx="1374" cy="690" r="11" class="bx"/>
+<text x="1374" y="694" class="ts" text-anchor="middle">Pi</text>
+<rect x="1390" y="683" width="24.0" height="17" rx="8" class="tag vp"/>
+<text x="1402.0" y="696" class="tagt vp" text-anchor="middle">VP</text>
+<path d="M700,690 L728,690 L728,1010 L1150,1010 L1150,982" class="halo"/>
+<path d="M700,690 L728,690 L728,1010 L1150,1010 L1150,982" class="w drv bun" marker-end="url(#a-drv)"/>
+<text x="740" y="1002" class="ts" text-anchor="start">vacuum board drives the parts tagged VAC</text>
+<path d="M700,912 L1186,912" class="halo"/>
+<path d="M700,912 L1186,912" class="w drv bun" marker-end="url(#a-drv)"/>
+<text x="740" y="904" class="ts" text-anchor="start">VP board drives the parts tagged VP</text>
+</svg>
+</div>
+<figcaption>Every remote board holds its last setting; the PC does all sequencing, ramps and safety ordering except the vacuum interlock relays, which are hardwired from the vacuum board to the EHT supply (EHT inhibit, PM HV, scintillator HV). Tags show which board drives each vacuum part. Drawn from the project's interface specifications; the layout is schematic, not physical.</figcaption>
+</figure>
+
+<h2>The five links</h2>
+<div class="scroll"><table>
+<thead><tr><th>Link</th><th>From the PC</th><th>Medium</th><th>Format</th></tr></thead>
+<tbody>
+<tr><td>EHT / gun supply (M08)</td><td>GSP UART A</td><td>fiber pair</td><td>9600 8N1 ASCII, <code>.X hex</code> CR</td></tr>
+<tr><td>EO board</td><td>DSP remote register bus</td><td>3 TX fibers (F1 frame gate, F2 line gate, F3 data) + 1 RX (F4)</td><td>32-bit register frames at 3.6864 Mbit/s</td></tr>
+<tr><td>Stage board</td><td>GSP UART B</td><td>fiber pair</td><td>9600 8N1 ASCII, <code>.XX args</code> CR LF</td></tr>
+<tr><td>Vacuum board</td><td>through the stage board</td><td>fiber pair, cascaded</td><td>same link and command set (<code>.V…</code> group)</td></tr>
+<tr><td>VP board</td><td>COM2 (hpapp32)</td><td>RS-232 copper on DE-9 PL2; fiber TX1 / RX1 fitted, chosen by DIP switch, unused</td><td>9600 8N1 ASCII, <code>XX a,b</code> CR LF, comms watchdog</td></tr>
+</tbody></table></div>
+
+<h2>What this drawing doesn't settle</h2>
+<ul>
+<li>The roughing and backing valve arrangement between the rotary pump, turbo and chamber is not confirmed; the dashed valve marks where one is expected.</li>
+<li>The turbo sits under the chamber in this drawing; its real position and the gun pumping line route are schematic.</li>
+<li>The VP state is believed to drive the switchbox relays (the VP board's <code>TO 7</code> actuates them). The switchbox routes both PM high voltage and the video signal; only PM channel 1 is used.</li>
+<li>A backscatter detector is fitted but not connected, and there is no beam blanker, so neither is shown.</li>
+</ul>
+</main>
+</body></html>
