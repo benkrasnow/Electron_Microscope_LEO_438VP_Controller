@@ -63,7 +63,7 @@ def gauge(x, y, t):
 box(20, 40, 320, 800, "Pentium PC · Windows 98", (), "pc", "th", 26)
 box(36, 78, 135, 40, "LEO-32", ("main UI, all control",), "sw", "tt", 18, 0)
 box(185, 78, 139, 40, "hpapp32", ("VP panel, polls COM2",), "sw", "tt", 18, 0)
-S.append('<rect x="36" y="130" width="288" height="600" rx="6" class="isa"/>')
+S.append('<rect x="36" y="130" width="288" height="690" rx="6" class="isa"/>')
 text(48, 152, "ISA image-processor (IP) board", "tt")
 box(52, 166, 272, 66, "TMS34020 GSP", ("system control, display, 2 UARTs",))
 box(52, 286, 272, 100, "ADSP-21xx DSP", ("remote register bus to the EO board",))
@@ -71,7 +71,7 @@ box(52, 640, 272, 86, "Video ADC + frame store", ("contrast = video amplifier ga
 # internal: UART B from the GSP down the left side of the board
 wire([(52, 214), (44, 214), (44, 486), (324, 486)], "int", None)
 text(60, 480, "UART B (GSP)", "ts")
-box(36, 760, 288, 56, "COM2 · RS-232", ("motherboard serial port, DE-9",))
+box(52, 752, 272, 56, "COM2 · RS-232", ("serial port on the IP board, DE-9",))
 
 # ------------------------------------------------------------------ boards
 box(420, 150, 280, 136, "EHT / gun supply (M08)",
@@ -122,7 +122,8 @@ wire([(630, 552), (630, 538)], "drv")
 wire([(324, 788), (370, 788), (370, 764), (412, 764)], "cu", "both")
 text(346, 754, "RS-232 copper", "ts")
 # unused fiber option
-wire([(414, 796), (360, 796), (360, 812), (414, 812)], "fib unk", None)
+wire([(414, 796), (378, 796)], "fib unk", "end")
+wire([(378, 809), (414, 809)], "fib unk", "end")
 
 # ------------------------------------------------------------------ column
 cx = 1170
@@ -331,7 +332,7 @@ ul{{padding-left:20px;max-width:80ch}}
 </style></head><body>
 <header><div>
 <h1>The original LEO 438VP control system</h1>
-<p>One Windows 98 PC runs everything. Its ISA image-processor board talks to the EHT, electron-optics and stage boards over fiber, the stage board relays to the vacuum board over a second fiber pair, and the VP board hangs off the PC's COM2 on copper RS-232, although it has a fiber port too.</p>
+<p>One Windows 98 PC runs everything. Its ISA image-processor board talks to the EHT, electron-optics and stage boards over fiber, the stage board relays to the vacuum board over a second fiber pair, and the VP board hangs off the IP board's COM2 on copper RS-232, although it has a fiber port too.</p>
 </div></header>
 <main>
 <div class="legend" aria-label="Line types">

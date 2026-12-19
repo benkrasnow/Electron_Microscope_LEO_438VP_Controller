@@ -66,7 +66,7 @@ ul{padding-left:20px;max-width:80ch}
 </style></head><body>
 <header><div>
 <h1>The original LEO 438VP control system</h1>
-<p>One Windows 98 PC runs everything. Its ISA image-processor board talks to the EHT, electron-optics and stage boards over fiber, the stage board relays to the vacuum board over a second fiber pair, and the VP board hangs off the PC's COM2 on copper RS-232, although it has a fiber port too.</p>
+<p>One Windows 98 PC runs everything. Its ISA image-processor board talks to the EHT, electron-optics and stage boards over fiber, the stage board relays to the vacuum board over a second fiber pair, and the VP board hangs off the IP board's COM2 on copper RS-232, although it has a fiber port too.</p>
 </div></header>
 <main>
 <div class="legend" aria-label="Line types">
@@ -98,7 +98,7 @@ ul{padding-left:20px;max-width:80ch}
 <rect x="185" y="78" width="139" height="40" rx="6" class="sw"/>
 <text x="197" y="96" class="tt" text-anchor="start">hpapp32</text>
 <text x="197" y="114" class="t" text-anchor="start">VP panel, polls COM2</text>
-<rect x="36" y="130" width="288" height="600" rx="6" class="isa"/>
+<rect x="36" y="130" width="288" height="690" rx="6" class="isa"/>
 <text x="48" y="152" class="tt" text-anchor="start">ISA image-processor (IP) board</text>
 <rect x="52" y="166" width="272" height="66" rx="6" class="bx"/>
 <text x="64" y="185" class="tt" text-anchor="start">TMS34020 GSP</text>
@@ -113,9 +113,9 @@ ul{padding-left:20px;max-width:80ch}
 <path d="M52,214 L44,214 L44,486 L324,486" class="halo"/>
 <path d="M52,214 L44,214 L44,486 L324,486" class="w int"/>
 <text x="60" y="480" class="ts" text-anchor="start">UART B (GSP)</text>
-<rect x="36" y="760" width="288" height="56" rx="6" class="bx"/>
-<text x="48" y="779" class="tt" text-anchor="start">COM2 · RS-232</text>
-<text x="48" y="797" class="t" text-anchor="start">motherboard serial port, DE-9</text>
+<rect x="52" y="752" width="272" height="56" rx="6" class="bx"/>
+<text x="64" y="771" class="tt" text-anchor="start">COM2 · RS-232</text>
+<text x="64" y="789" class="t" text-anchor="start">serial port on the IP board, DE-9</text>
 <rect x="420" y="150" width="280" height="136" rx="6" class="bx"/>
 <text x="432" y="169" class="tt" text-anchor="start">EHT / gun supply (M08)</text>
 <text x="432" y="187" class="t" text-anchor="start">accelerating voltage 1–30 kV</text>
@@ -186,8 +186,10 @@ ul{padding-left:20px;max-width:80ch}
 <path d="M324,788 L370,788 L370,764 L412,764" class="halo"/>
 <path d="M324,788 L370,788 L370,764 L412,764" class="w cu" marker-end="url(#a-cu)" marker-start="url(#s-cu)"/>
 <text x="346" y="754" class="ts" text-anchor="start">RS-232 copper</text>
-<path d="M414,796 L360,796 L360,812 L414,812" class="halo"/>
-<path d="M414,796 L360,796 L360,812 L414,812" class="w fib unk"/>
+<path d="M414,796 L378,796" class="halo"/>
+<path d="M414,796 L378,796" class="w fib unk" marker-end="url(#a-fib)"/>
+<path d="M378,809 L414,809" class="halo"/>
+<path d="M378,809 L414,809" class="w fib unk" marker-end="url(#a-fib)"/>
 <rect x="1110" y="70" width="120" height="104" rx="8" class="gun"/>
 <polyline points="1155,92 1170,116 1185,92" class="fil"/>
 <path d="M1138,88 L1138,132 L1162,132 M1178,132 L1202,132 L1202,88" class="elec"/>
