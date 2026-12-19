@@ -34,16 +34,16 @@ class LeoError(RuntimeError):
 
 
 class Leo:
-    def __init__(self, url="http://localhost:8438", timeout=25):
+    def __init__(self, url="http://127.0.0.1:8438", timeout=25):
         self.url = url.rstrip("/")
         self.timeout = timeout
 
-    def _req(self, path, body=None):
+    def _req(self, path, body=None, timeout=None):
         req = urllib.request.Request(self.url + path, data=body, method="POST" if body is not None else "GET")
         if body is not None:
             req.add_header("Content-Type", "text/plain; charset=utf-8")
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as r:
+            with urllib.request.urlopen(req, timeout=timeout or self.timeout) as r:
                 return json.loads(r.read().decode())
         except urllib.error.HTTPError as e:
             try:
@@ -88,6 +88,19 @@ class Leo:
                 raise LeoError(f"timed out after {timeout:.0f} s")
             time.sleep(poll)
 
+
+    def image(self, size="1024x1024", dwell_us=1.0, bits=16, region=None, max_side=768, save=False):
+        """One full-field (or region) image through the bridge's OBI connection, outside a job.
+        Returns {"meta", "stats" (incl. "sharpness"), "png_b64" (preview), "file" if save}."""
+        spec = {"size": size, "dwell_us": dwell_us, "bits": bits, "max_side": max_side, "save": save}
+        if region is not None:
+            spec["region"] = list(region)
+        w, h = (int(v) for v in str(size).lower().split("x"))
+        tmo = w * h * dwell_us * 1e-6 * 1.5 + 40
+        r = self._req("/api/image", json.dumps(spec).encode(), timeout=tmo)
+        if r.get("ok") is False:
+            raise LeoError(r.get("err", "refused"))
+        return r
 
     # ------------------------------------------------------------ jobs
     def _job_req(self, path, job=None):

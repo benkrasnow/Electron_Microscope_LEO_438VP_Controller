@@ -38,7 +38,7 @@ Open **http://localhost:8438** in Chrome or Edge. The page must come from the br
 
 **Several clients at once.** Any number of pages and scripts can be connected. They all see the same status and events; their commands go to the box one at a time, each reply only to its sender. The OBI applet serves one client at a time (a new connection drops the old one), so only one open page gets the imaging link: another page shows "OBI is in use by another open page" and connects once that page is closed.
 
-**Security.** The bridge listens on 127.0.0.1 only, and refuses any request whose Host or Origin is not the bridge itself, so a web page from another site cannot drive the microscope through it. Every command still goes through the box's interlocks.
+**Security.** The bridge listens on the loopback addresses only (127.0.0.1 and ::1), and refuses any request whose Host or Origin is not the bridge itself, so a web page from another site cannot drive the microscope through it. Every command still goes through the box's interlocks.
 
 ## Bridge API (scripts, MCP)
 
@@ -98,6 +98,36 @@ While a job runs it holds OBI (the applet serves one client): the page's live vi
 
 For good series: approach the stage from the same side each time (backlash), wait for the stage to settle after a move (`wait` after `wait_for stage_idle`), and keep the brightness / contrast fixed during the series.
 
+## MCP server (Claude controls the SEM)
+
+`mcp_server.py` lets Claude (or another MCP client) run the microscope in plain language: "take a 2048 px image at 32 µs", "focus on the particle in the upper left", "make a 100-frame fly-through along X in 10 µm steps". It is a client of the bridge (which must be running) and talks to it over HTTP with `leo_client.py`, so every command goes through the bridge and the box's interlocks, alongside the open page.
+
+Setup: `pip install mcp` (version 2), then register it:
+- **Claude Code** (also the Code tab of the desktop app): sessions opened in this repository pick it up from `.mcp.json` (Claude Code asks once before starting it). For every folder: `claude mcp add --scope user leo-sem -- python "<repo>\webui\mcp_server.py"`.
+- **Claude desktop app, chat**: in `%APPDATA%\Claude\claude_desktop_config.json` add `"mcpServers": {"leo-sem": {"command": "C:\\Python310\\python.exe", "args": ["<repo>\\webui\\mcp_server.py"]}}`, then restart the app.
+
+| Tool | Does |
+|---|---|
+| `get_status` | vacuum, VP, beam / EHT, optics (mag, field width, WD, stig, probe current), stage, sequence, board init |
+| `get_image` | one image (size, dwell, 8 / 16 bit, optional `region` [x0, y0, x1, y1] of the field scanned at full size); returns a ≤ 768 px preview plus metadata and statistics (percentiles, clipping, **sharpness**); `save` writes a TIFF to `~/Pictures/LEO_snapshots` |
+| `set_optics` | mag, WD (= focus), stigmators, probe current, rotation, beam shift, PMT, collector, kV, emission |
+| `move_stage` | relative or absolute, waits for the stage to stop |
+| `autofocus` | WD sweep with a sharpness measure, sets the best WD, returns the curve (and whether the best was at the edge) |
+| `send_command` | any other protocol command (`obeam depth`, `wobble 20`, `get op.mag`, ...) |
+| `stop` | the red STOP (`safe`) and abort of a running job; always allowed |
+| `check_job`, `run_job`, `job_status`, `pause_job`, `abort_job` | jobs (above); `job_status` can include the last frame |
+
+Resources: `leo://protocol` (firmware/PROTOCOL.md) and `leo://jobs` (the job format).
+
+Safety tiers:
+- **Always allowed:** status, images, optics, stage moves, jobs without the commands below, and STOP.
+- **`confirm=true` needed:** pump, vent, `beam on`, `eht ...`, `vp ...`, `init`, `stage home`, filament current (`fil`, `set op.fil_ma`), condenser DACs. This also covers a job that sends any of them. The tool refuses at first and tells Claude to ask you. The server's instructions tell Claude never to set it on its own initiative.
+- **Never:** raw link commands, EO register writes, reboot / bootloader, settings administration, `set` other than `op.*`.
+
+The MCP client normally asks you before each tool call as well.
+
+`POST /api/image` (bridge) is the single-image call behind `get_image`, `Leo().image(...)` in Python. It takes OBI from a page like a job does (a few ms; live view resumes) and is refused while a job runs.
+
 ## Operator page
 
 - **Top bar:** vacuum, beam and chamber-mode status chips, the running sequence, link indicators, clock, and a link to the Developer tools.
@@ -152,6 +182,7 @@ Page preferences are kept in the browser (`localStorage`). Machine settings live
 | `tools/make_shortcut.ps1` | makes the desktop shortcut "LEO 438VP" |
 | `box_link.py` | bridge's control-box link: finds the box, owns the serial port, shares it between clients (pyserial) |
 | `leo_client.py` | Python client for the bridge API |
+| `mcp_server.py` | MCP server: tools for status, images, optics, stage, autofocus, commands with safety tiers, jobs |
 | `job_runner.py` | jobs: format and checking, the run engine, bridge-side OBI capture, TIFF / preview writing |
 | `index.html`, `css/app.css` | layout and styling |
 | `js/app.js` | page logic: status rendering, controls, imaging, developer tools |
@@ -169,6 +200,7 @@ Page preferences are kept in the browser (`localStorage`). Machine settings live
 - Status rendering, using a status line from the real control box.
 - 2026-12-18: bridge `/api` with the real control box on COM3 (search by `hello`, `--box-serial`, status, commands, `list`, release / reconnect, page reconnecting to a restarted bridge, foreign Origin refused), `leo_client.py`, and imaging with the real OBI applet.
 - 2026-12-18: jobs with the real box and real OBI applet (no SEM, so the image is noise): 16- and 8-bit captures (TIFFs read back with Pillow, metadata, `frames.csv`, preview), capture time ≈ scan time, abort of a 34 s frame stopping at once with the next job clean, refused commands stopping the job (`optional` continuing), OBI taken from a live page and given back.
+- 2026-12-18: MCP server through an MCP client (stdio) with the real box and OBI applet: every tool, refusals with their reasons (raw, `set dbg.*`, `pump` / `beam on` / a job with `vent` without confirm), region images, autofocus sweep, job start and status with its preview while the page's live view gave OBI up and took it back. Found and fixed on the way: `localhost` costing 2 s per request on Windows (the bridge now listens on ::1 too), a restart from the console-less bridge leaving a window without a server. One `LIBUSB_ERROR_IO` from the Glasgow ended the OBI applet once (not reproduced in the next ~30 images).
 - 2026-12-18: status window: started from a console, from a background shell and from the shortcut (pythonw); second start brings it forward; Start OBI, Restart with the new bridge taking over the OBI server it started (stand-in OBI on a spare port); OBI shown as listening without connecting to it.
 
 ## Assumptions to check on the real OBI

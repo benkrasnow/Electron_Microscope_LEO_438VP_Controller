@@ -208,7 +208,7 @@ class ObiCapture:
             self.cookie = 2
         return self.cookie
 
-    async def frame(self, w, h, bits, dwell_counts, timeout, unit_ns=125):
+    async def frame(self, w, h, bits, dwell_counts, timeout, unit_ns=125, region=None):
         """Scan one full-field frame and return its pixels (big-endian for 16 bits).
 
         OBI runs its commands in order and Abort only ends the raster region that is executing,
@@ -219,9 +219,11 @@ class ObiCapture:
         mode = 0 if bits == 16 else 1
         bpp = 2 if bits == 16 else 1
         n = w * h
-        step = min(65535, int(16384 / max(w, h) * 256))
-        xs = round((16384 - w * step / 256) / 2)
-        ys = round((16384 - h * step / 256) / 2)
+        x0, y0, x1, y1 = region or (0, 0, 1, 1)       # part of the field, fractions; square pixels
+        rw, rh = (x1 - x0) * 16384, (y1 - y0) * 16384
+        step = max(1, min(65535, int(min(rw / w, rh / h) * 256)))
+        xs = round(x0 * 16384 + (rw - w * step / 256) / 2)
+        ys = round(y0 * 16384 + (rh - h * step / 256) / 2)
         ca, cb = self._cookie(), self._cookie()
         px_s = 1e9 / (dwell_counts * unit_ns)                    # pixels per second
         slice_px = int(max(256, min(65536, px_s * 0.25)))
@@ -326,6 +328,97 @@ def parse_size(c):
     return w, h
 
 
+def parse_region(c):
+    """"region": [x0, y0, x1, y1] as fractions of the field (0..1, x right, y down), or None."""
+    r = c.get("region")
+    if r is None:
+        return None
+    try:
+        x0, y0, x1, y1 = (float(v) for v in r)
+    except (TypeError, ValueError):
+        raise JobError("region is [x0, y0, x1, y1], fractions of the field") from None
+    if not (0 <= x0 < x1 <= 1 and 0 <= y0 < y1 <= 1):
+        raise JobError("region must lie within [0, 0, 1, 1] with x0 < x1 and y0 < y1")
+    if min(x1 - x0, y1 - y0) * 16384 < 16:
+        raise JobError("region too small (under 16 DAC codes)")
+    return (x0, y0, x1, y1)
+
+
+def scan_meta(s0, s, w, h, bits, d_ns, hfw1, region):
+    x0, y0, x1, y1 = region or (0, 0, 1, 1)
+    hfw = hfw1 / s0["eo"]["mag"]
+    px_mm = min((x1 - x0) * hfw / w, (y1 - y0) * hfw / h)
+    m = {"instrument": "LEO 438VP", "date": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
+         "width": w, "height": h, "bits": bits, "dwell_ns": d_ns, "hfw_mm": round(hfw, 6),
+         "pixel_nm": round(px_mm * 1e6, 3), "image_width_um": round(px_mm * w * 1e3, 3),
+         "kv": s0["eht"]["kvset"], "emission_ua": s0["eht"]["emis"], "mag": s0["eo"]["mag"],
+         "wd_mm": s0["eo"]["wd"], "rotation_deg": s0["eo"]["rot"], "focus": s0["eo"]["focus"],
+         "stig": f"{s0['eo']['stigx']},{s0['eo']['stigy']}", "pmt": s0["eht"]["pm1"],
+         "vacuum": s0["vac"]["st"], "pressure_torr": s0["vac"]["torr"],
+         "stage_mm_deg": ",".join(str(v) for v in s0["stg"]["pos"]), "probe_current_pa": s0["eo"]["probe"],
+         "beam": s0["eht"]["beam"],
+         "stage_moved_during_scan": bool(s["stg"]["mv"] or s0["stg"]["pos"] != s["stg"]["pos"])}
+    if region:
+        m["region"] = ",".join(f"{v:g}" for v in region)
+    return m
+
+
+def pixel_stats(w, h, bits, data):
+    if np is None:
+        return {}
+    a = np.frombuffer(data, dtype=">u2" if bits == 16 else np.uint8).astype(np.float64).reshape(h, w)
+    gy, gx = np.gradient(a)
+    p = np.percentile(a, [1, 50, 99])
+    # Sharpness: mean squared gradient over variance (scale-free; higher = more fine detail / better focus).
+    sharp = float((gx ** 2 + gy ** 2).mean() / max(a.var(), 1e-9))
+    return {"min": int(a.min()), "max": int(a.max()), "mean": round(float(a.mean()), 1),
+            "std": round(float(a.std()), 1), "p1": int(p[0]), "median": int(p[1]), "p99": int(p[2]),
+            "full_scale": 65535 if bits == 16 else 255,
+            "white_clip_frac": round(float((a >= 0.995 * (65535 if bits == 16 else 255)).mean()), 5),
+            "black_clip_frac": round(float((a <= 0.005 * (65535 if bits == 16 else 255)).mean()), 5),
+            "sharpness": round(sharp, 5)}
+
+
+async def snapshot(spec, box, obi_host, obi_port, obi_take, obi_release, unit_ns=125, hfw1=110):
+    """One image outside a job (for scripts and the MCP server). spec: size / w,h, dwell_us,
+    bits, region, max_side (preview), save (bool or folder). Returns a dict with a PNG preview."""
+    w, h = parse_size(spec)
+    bits = int(spec.get("bits", 16))
+    if bits not in (8, 16):
+        raise JobError("bits must be 8 or 16")
+    region = parse_region(spec)
+    d = max(1, min(65535, round(float(spec.get("dwell_us", 1)) * 1000 / unit_ns)))
+    scan_s = w * h * d * unit_ns * 1e-9
+    if scan_s > 600:
+        raise JobError(f"a single image may take at most 10 min (this one {fmt_dur(scan_s)}); use a job")
+    s0 = json.loads(box.status) if box.status else None      # imaging works without the box
+    obi = ObiCapture(obi_host, obi_port)
+    await obi_take()
+    try:
+        data = await obi.frame(w, h, bits, d, timeout=scan_s * 1.5 + 15, unit_ns=unit_ns, region=region)
+    finally:
+        obi.close()
+        obi_release()
+    if s0 is None:
+        meta = {"instrument": "LEO 438VP", "width": w, "height": h, "bits": bits, "dwell_ns": d * unit_ns,
+                "note": "control box not connected: no microscope state"}
+    else:
+        meta = scan_meta(s0, json.loads(box.status), w, h, bits, d * unit_ns, hfw1, region)
+    out = {"ok": True, "meta": meta, "stats": await asyncio.to_thread(pixel_stats, w, h, bits, data),
+           "scan_s": round(scan_s, 3)}
+    png = await asyncio.to_thread(preview_png, w, h, bits, data, int(spec.get("max_side", 768)))
+    out["png_b64"] = __import__("base64").b64encode(png).decode()
+    if spec.get("save"):
+        folder = spec["save"] if isinstance(spec["save"], str) else os.path.join("~", "Pictures", "LEO_snapshots")
+        folder = os.path.abspath(os.path.expanduser(folder))
+        os.makedirs(folder, exist_ok=True)
+        path = os.path.join(folder, f"{datetime.datetime.now():%Y-%m-%d_%H%M%S}_{w}x{h}.tif")
+        desc = "\n".join(f"{k}={v}" for k, v in meta.items())
+        await asyncio.to_thread(Job._save, path, w, h, bits, data, desc)
+        out["file"] = path
+    return out
+
+
 class Job:
     def __init__(self, spec, box, obi_host, obi_port, log, obi_take=None, obi_release=None, notify=None):
         if not isinstance(spec, dict) or not isinstance(spec.get("steps"), list):
@@ -392,6 +485,7 @@ class Job:
                 elif "capture" in st:
                     c = st["capture"]
                     w, h = parse_size(c)
+                    parse_region(c)
                     bits = int(c.get("bits", 16))
                     if bits not in (8, 16):
                         raise JobError("capture bits must be 8 or 16")
@@ -581,20 +675,13 @@ class Job:
         self.changed()
         s0 = self.status()
         skipped0 = self.obi.skipped
-        data = await self.obi.frame(w, h, bits, d, timeout=scan_s * 1.5 + 15, unit_ns=self.unit)
+        region = parse_region(c)
+        data = await self.obi.frame(w, h, bits, d, timeout=scan_s * 1.5 + 15, unit_ns=self.unit, region=region)
         if self.obi.skipped != skipped0:
             self.say(f"skipped {self.obi.skipped - skipped0} stale bytes from OBI before this frame")
         s = self.status()
-        meta = {"instrument": "LEO 438VP", "date": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
-                "job": self.name, "frame": self.captures, "width": w, "height": h, "bits": bits,
-                "dwell_ns": d * self.unit, "hfw_mm": self.hfw1 / s0["eo"]["mag"],
-                "pixel_nm": self.hfw1 / s0["eo"]["mag"] / max(w, h) * 1e6,
-                "kv": s0["eht"]["kvset"], "emission_ua": s0["eht"]["emis"], "mag": s0["eo"]["mag"],
-                "wd_mm": s0["eo"]["wd"], "rotation_deg": s0["eo"]["rot"], "focus": s0["eo"]["focus"],
-                "stig": f"{s0['eo']['stigx']},{s0['eo']['stigy']}", "pmt": s0["eht"]["pm1"],
-                "vacuum": s0["vac"]["st"], "pressure_torr": s0["vac"]["torr"],
-                "stage_mm_deg": ",".join(str(v) for v in s0["stg"]["pos"]), "probe_current_pa": s0["eo"]["probe"],
-                "beam": s0["eht"]["beam"], "stage_moved_during_scan": bool(s["stg"]["mv"] or s0["stg"]["pos"] != s["stg"]["pos"])}
+        meta = dict({"job": self.name, "frame": self.captures},
+                    **scan_meta(s0, s, w, h, bits, d * self.unit, self.hfw1, region))
         desc = "\n".join(f"{k}={v}" for k, v in meta.items())
         path = os.path.join(self.out, name)
         await asyncio.to_thread(self._save, path, w, h, bits, data, desc)

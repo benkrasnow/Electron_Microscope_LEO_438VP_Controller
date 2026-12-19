@@ -12,7 +12,7 @@ it runs; closing the window stops it. Only one bridge runs per port: starting a 
 the first one's window forward (and with --open opens the page) and exits.
 
 Needs pyserial for the control box (pip install pyserial); without it only imaging works.
-Listens on 127.0.0.1 only, and refuses requests whose Host or Origin is not this server.
+Listens on the loopback addresses only (127.0.0.1, ::1), and refuses requests whose Host or Origin is not this server.
 
 WebSocket /api (control box; same commands and JSON lines as firmware/PROTOCOL.md):
   client->bridge: {"id":12,"cmd":"beam on"}            one command; the reply comes back with "r":12
@@ -47,7 +47,7 @@ import urllib.request
 import webbrowser
 
 from box_link import ApiClient, BoxLink
-from job_runner import Job, JobError
+from job_runner import Job, JobError, snapshot
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
@@ -127,7 +127,7 @@ async def obi_take():
     """For a job: take OBI from a page that holds it (its live view pauses)."""
     global obi_owner
     if obi_owner is not None and obi_owner != "job" and obi_kick:
-        obi_kick("OBI taken by a running job: live view resumes when it ends")
+        obi_kick("OBI taken by a job or script image: live view resumes when it is done")
         for _ in range(40):
             if obi_owner is None:
                 break
@@ -150,16 +150,18 @@ async def obi_session(ws, host, port):
         await ws.send(json.dumps({"type": "status", "obi": state, "msg": msg}), text=True)
 
     def kick(reason):
+        # Release at once: closing our own socket does not always wake pump_tcp's read (Windows).
         nonlocal kicked
         kicked = reason
-        if tcp is not None:
-            tcp[1].close()                 # pump_tcp ends, releases, and tells the page why
+        release()
+        if not ws.closed:
+            asyncio.ensure_future(status("down", reason))
 
     async def connect():
         nonlocal tcp, kicked
         global obi_owner, obi_kick
         if obi_owner == "job":
-            await status("down", "OBI is in use by a running job: live view resumes when it ends")
+            await status("down", "OBI is in use by a job or script image: live view resumes when it is done")
             return
         if obi_owner is not None and obi_owner is not ws:
             await status("down", "OBI is in use by another open page: close it, this page then connects")
@@ -242,6 +244,9 @@ async def job_api(path, method, body, args, writer, reply_json):
             if job and job.state in ("running", "paused"):
                 reply_json("409 Conflict", {"ok": False, "err": f"job '{job.name}' is still {job.state}"})
                 return
+            if args.imaging:
+                reply_json("409 Conflict", {"ok": False, "err": "an image is being taken; try again in a moment"})
+                return
             if args.box.state != "connected":
                 raise JobError("control box not connected")
             def notify(info):
@@ -257,6 +262,21 @@ async def job_api(path, method, body, args, writer, reply_json):
                 return
             getattr(job, path.rsplit("/", 1)[1])()
             reply_json("200 OK", dict(job.info(), ok=True))
+        elif path == "/api/image" and method == "POST":
+            if job and job.state in ("running", "paused"):
+                reply_json("409 Conflict", {"ok": False, "err": f"job '{job.name}' is {job.state} and holds OBI"})
+                return
+            if args.imaging:
+                reply_json("409 Conflict", {"ok": False, "err": "another image is being taken"})
+                return
+            args.imaging = True
+            try:
+                body_spec = spec() if body.strip() else {}
+                r = await snapshot(body_spec, args.box, args.obi_host, args.obi_port, obi_take, obi_give_back,
+                                   float(body_spec.get("dwell_unit_ns", 125)), float(body_spec.get("hfw1_mm", 110)))
+            finally:
+                args.imaging = False
+            reply_json("200 OK", r)
         elif path == "/api/job/preview.png" and method == "GET":
             if not job or not job.preview:
                 reply_json("404 Not Found", {"err": "no frame yet"})
@@ -292,7 +312,7 @@ async def handle(reader, writer, args):
     # to drive the microscope (cross-site requests carry its Origin; DNS rebinding a foreign Host).
     host = hdrs.get("host", "").lower()
     origin = hdrs.get("origin", "")
-    ok_hosts = {f"localhost:{args.port}", f"127.0.0.1:{args.port}"}
+    ok_hosts = {f"localhost:{args.port}", f"127.0.0.1:{args.port}", f"[::1]:{args.port}"}
     if host not in ok_hosts or (origin and origin.lower() not in {f"http://{h}" for h in ok_hosts}):
         writer.write(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n")
         await writer.drain()
@@ -334,7 +354,7 @@ async def handle(reader, writer, args):
             await writer.drain()
             writer.close()
             return
-        if path.startswith("/api/job"):
+        if path.startswith("/api/job") or path == "/api/image":
             await job_api(path, method, body_raw, args, writer, reply_json)
             await writer.drain()
             writer.close()
@@ -448,7 +468,9 @@ async def serve(args, started):
     server = None
     for _ in range(40):                     # a bridge being restarted may still hold the port briefly
         try:
-            server = await asyncio.start_server(lambda r, w: handle(r, w, args), "127.0.0.1", args.port)
+            # Both loopback addresses: Windows tries "localhost" as ::1 first, and a refused ::1
+            # costs every client (scripts, the MCP server) about 2 s per request.
+            server = await asyncio.start_server(lambda r, w: handle(r, w, args), ["127.0.0.1", "::1"], args.port)
             break
         except OSError:
             await asyncio.sleep(0.25)
@@ -482,10 +504,18 @@ def restart_cmd():
 
 
 def main():
+    windowed = sys.stdout is None or os.path.basename(sys.executable).lower() == "pythonw.exe"
+    if windowed:                                      # pythonw (shortcut, restart): keep a log file
+        os.makedirs(os.path.join(ROOT, "logs"), exist_ok=True)
+        f = open(os.path.join(ROOT, "logs", "bridge.log"), "a", encoding="utf-8", buffering=1)
+        sys.stdout = sys.stderr = f
+        print(f"\n==== {time.strftime('%Y-%m-%d %H:%M:%S')} pid {os.getpid()}: {' '.join(sys.argv)}")
     args = parse_args()
     args.job = None
+    args.imaging = False
     args.window = None
     args.error = None
+    args.crashed = None
     args.obi_owner = lambda: obi_owner
 
     if not port_free(args.port) and existing_bridge(args.port):
@@ -502,9 +532,12 @@ def main():
             print(f"no status window ({e})")
             StatusWindow = None
     def log(msg):
-        if sys.stdout is not None:          # pythonw has no console
-            print(msg)
-            sys.stdout.flush()
+        try:
+            if sys.stdout is not None:
+                print(msg)
+                sys.stdout.flush()
+        except (OSError, ValueError):       # no usable console: never let logging stop the bridge
+            pass
         if win is not None:
             win.add_log(msg)
     args.log = log
@@ -522,7 +555,18 @@ def main():
     class _Ev:                               # serve() sets it from the loop thread
         def set(self):
             started.set()
-    th = threading.Thread(target=lambda: asyncio.run(serve(args, _Ev())), daemon=True)
+    def run_serve():
+        try:
+            asyncio.run(serve(args, _Ev()))
+        except BaseException as e:  # noqa: BLE001 - show it in the window instead of a silent dead bridge
+            import traceback
+            args.crashed = f"{type(e).__name__}: {e}"
+            log("BRIDGE STOPPED by an error:\n" + traceback.format_exc())
+            started.set()
+        else:
+            if not restart["on"] and not getattr(args, "stop", None) is None and not args.stop.is_set():
+                args.crashed = "server ended"
+    th = threading.Thread(target=run_serve, daemon=True)
     restart = {"on": False}
 
     def call(fn):
@@ -557,7 +601,9 @@ def main():
     stop()
     th.join(5)
     if restart["on"]:
-        subprocess.Popen(restart_cmd(), cwd=ROOT, stdin=subprocess.DEVNULL,
+        log("restarting")
+        subprocess.Popen(restart_cmd(), cwd=ROOT, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL,
                          creationflags=CREATE_NO_WINDOW if os.name == "nt" else 0)
 
 

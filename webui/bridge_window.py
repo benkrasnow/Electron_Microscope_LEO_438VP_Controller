@@ -171,7 +171,8 @@ class StatusWindow:
         self.dot = tk.Canvas(head, width=16, height=16, bg=BG, highlightthickness=0)
         self.dot.create_oval(2, 2, 14, 14, fill=OK, outline="", tags="d")
         self.dot.pack(side="left")
-        tk.Label(head, text="  Bridge running", bg=BG, fg=FG, font=("Segoe UI", 13, "bold")).pack(side="left")
+        self.head = tk.Label(head, text="  Bridge running", bg=BG, fg=FG, font=("Segoe UI", 13, "bold"))
+        self.head.pack(side="left")
         self.since = tk.Label(head, text="", bg=BG, fg=MUTED, font=("Segoe UI", 9))
         self.since.pack(side="right")
 
@@ -247,6 +248,9 @@ class StatusWindow:
         self._flush_log()
         up = time.time() - self.t0
         self.since.configure(text=f"pid {os.getpid()} - up {fmt_up(up)}")
+        if getattr(a, "crashed", None):
+            self.dot.itemconfigure("d", fill=BAD)
+            self.head.configure(text="  Bridge STOPPED (error, see log): press Restart", fg=BAD)
         if self.show_req:
             self.show_req = False
             self.bring_forward()
