@@ -39,7 +39,7 @@ class StatusWindow:
         self.show_req = False
 
         r = self.root = tk.Tk()
-        r.title(f"LEO 438VP bridge - :{args.port}")
+        r.title(f"LEO 438VP bridge - :{args.port}" + ("  (SIMULATION)" if getattr(args, "sim", False) else ""))
         r.configure(bg=BG)
         r.geometry("560x470")
         r.minsize(460, 360)

@@ -20,7 +20,7 @@ let obiState = { bridge: false, obi: false, demo: false };
 
 // ---------------------------------------------------------------- preferences (this browser)
 const PREF_DEFAULTS = { res: "512x512", speed: "500", photo: "2048x1536", photoDwell: "4000", winDwell: "250", winView: "inset", histLo: 0, histHi: 1,
-  dwellUnit: 125, bits: 8, hfw1: 110, focusStepMm: 0.5, fineFocusMm: 0.005, wobPct: 50, stigStep: 8, ctrX: 1, ctrY: 1, extCtrl: false, demo: false, scanExt: true, jog: "0.1" };
+  dwellUnit: 125, bits: 8, hfw1: 110, focusStepMm: 0.5, fineFocusMm: 0.005, afSettle: 100, afBudget: 50, wobPct: 50, stigStep: 8, ctrX: 1, ctrY: 1, extCtrl: false, demo: false, scanExt: true, jog: "0.1" };
 const prefs = Object.assign({}, PREF_DEFAULTS, (() => { try { return JSON.parse(localStorage.getItem("leo.prefs") || "{}"); } catch { return {}; } })());
 const savePrefs = () => { try { localStorage.setItem("leo.prefs", JSON.stringify(prefs)); } catch {} };
 
@@ -982,6 +982,113 @@ function showJob(j) {
 box.addEventListener("other", (e) => { if (e.detail.t === "job") showJob(e.detail); });
 fetch("/api/job").then((r) => r.json()).then(showJob).catch(() => {});
 
+// ---------------------------------------------------------------- autofocus / auto-stig
+// Run by the bridge (focus_engine.py): it takes OBI like a job, scans the focus window (or a
+// window in the centre) fast, moves WD / stigmators and streams {"t":"af"} lines with its
+// frames and focus curve, shown here over the image. The live view resumes when it ends.
+let af = null, afHideT = 0;
+function fieldDac() {        // the displayed field, in fractions of the DAC range (as liveCfg scans it)
+  const [w, h] = parseRes(prefs.res);
+  const S = Math.min(65535, Math.floor((16384 / Math.max(w, h)) * 256));
+  const fw = (w * S) / 256 / 16384, fh = (h * S) / 256 / 16384;
+  return { x0: (1 - fw) / 2, y0: (1 - fh) / 2, fw, fh };
+}
+function afRegion() {
+  if (win.on) {
+    const g = win.geom || winGeom(), r = g.region;
+    return [r.xs / 16384, r.ys / 16384, (r.xs + (g.w * r.step) / 256) / 16384, (r.ys + (g.h * r.step) / 256) / 16384];
+  }
+  const f = fieldDac(), s = 0.25 * Math.min(f.fw, f.fh);
+  return [0.5 - s / 2, 0.5 - s / 2, 0.5 + s / 2, 0.5 + s / 2];
+}
+const afActive = () => af && (af.state === "new" || af.state === "running");
+async function startAF(kind) {
+  if (afActive()) { fetch("/api/focus/abort", { method: "POST" }).catch(() => {}); return; }
+  const spec = { kind, mode: $("selAfMode").value, region: afRegion(), dwell_unit_ns: +prefs.dwellUnit, hfw1_mm: +prefs.hfw1,
+                 settle_ms: +prefs.afSettle, budget_ms: +prefs.afBudget };
+  try {
+    const r = await fetch("/api/focus/start", { method: "POST", body: JSON.stringify(spec) }).then((x) => x.json());
+    if (r.ok === false) { toast(r.err); return; }
+    showAF(r);
+  } catch (e) { toast(`autofocus: ${e.message}`); }
+}
+$("btnAF").onclick = () => startAF("focus");
+$("btnAS").onclick = () => startAF("stig");
+$("afStop").onclick = () => fetch("/api/focus/abort", { method: "POST" }).catch(() => {});
+$("afClose").onclick = () => { $("afPanel").hidden = true; };
+function placeAfImg() {
+  const img = $("afImg");
+  if (!af || !afActive() || !img.src) { img.style.display = "none"; return; }
+  const v = $("viewport").getBoundingClientRect(), [x0, y0, x1, y1] = af.region, f = fieldDac();
+  let r = lastFrame && !(win.on && win.shown === "zoomed") ? viewer.imageRect() : null;
+  let L, T, W, H;
+  if (r) {
+    L = r.x + ((x0 - f.x0) / f.fw) * r.w; T = r.y + ((y0 - f.y0) / f.fh) * r.h;
+    W = ((x1 - x0) / f.fw) * r.w; H = ((y1 - y0) / f.fh) * r.h;
+    const k = Math.max(1, 200 / Math.min(W, H));      // a small window is shown at least 200 px
+    if (k > 1) { L -= (W * (k - 1)) / 2; T -= (H * (k - 1)) / 2; W *= k; H *= k; }
+  } else {
+    const a = (x1 - x0) / (y1 - y0), m = Math.min(v.width, v.height) * 0.8;
+    W = a >= 1 ? m : m * a; H = a >= 1 ? m / a : m; L = (v.width - W) / 2; T = (v.height - H) / 2;
+  }
+  Object.assign(img.style, { display: "block", left: `${L}px`, top: `${T}px`, width: `${W}px`, height: `${H}px` });
+}
+function drawAfCurve(a) {
+  const c = $("afCurve"), g = c.getContext("2d"), dpr = window.devicePixelRatio || 1;
+  const W = c.clientWidth || 300, H = c.clientHeight || 120;
+  if (c.width !== Math.round(W * dpr)) { c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); }
+  g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+  const sets = (a.sweeps || []).map((s) => s.points);
+  if (a.curve && a.curve.length && !(sets.length && sets[sets.length - 1] === a.curve)) sets.push(a.curve);
+  // draw the latest sweep large; earlier ones only where they overlap its WD range
+  const cur = sets.length ? sets[sets.length - 1] : [];
+  if (!cur.length) return;
+  const xs = cur.map((p) => p[0]), x0 = Math.min(...xs), x1 = Math.max(...xs) || x0 + 1e-6;
+  const ymax = Math.max(1e-9, ...cur.map((p) => p[1]));
+  const px = (x) => 8 + ((x - x0) / Math.max(x1 - x0, 1e-9)) * (W - 16), py = (y) => H - 14 - (y / ymax) * (H - 24);
+  sets.forEach((pts, i) => {
+    const last = i === sets.length - 1;
+    g.strokeStyle = last ? "#4ade80" : "rgba(148,163,184,.35)"; g.fillStyle = g.strokeStyle; g.lineWidth = last ? 1.5 : 1;
+    g.beginPath();
+    pts.filter((p) => p[0] >= x0 && p[0] <= x1).forEach((p, k) => { k ? g.lineTo(px(p[0]), py(p[1])) : g.moveTo(px(p[0]), py(p[1])); });
+    g.stroke();
+    if (last) pts.forEach((p) => { g.beginPath(); g.arc(px(p[0]), py(p[1]), 2.2, 0, 7); g.fill(); });
+  });
+  if (a.wd != null && a.wd >= x0 && a.wd <= x1) { g.strokeStyle = "rgba(250,204,21,.8)"; g.beginPath(); g.moveTo(px(a.wd), 4); g.lineTo(px(a.wd), H - 12); g.stroke(); }
+  g.fillStyle = "#94a3b8"; g.font = "10px system-ui"; g.textAlign = "left";
+  g.fillText(`${x0.toFixed(4)}`, 4, H - 2); g.textAlign = "right"; g.fillText(`${x1.toFixed(4)} mm`, W - 4, H - 2);
+}
+function showAF(a) {
+  af = a;
+  const run = afActive(), isStig = a.kind === "stig";
+  $("btnAF").textContent = run && !isStig ? "■ Stop" : "Autofocus";
+  $("btnAS").textContent = run && isStig ? "■ Stop" : "Auto stig";
+  $("btnAF").classList.toggle("on", run && !isStig); $("btnAS").classList.toggle("on", run && isStig);
+  $("btnAF").disabled = run && isStig; $("btnAS").disabled = run && !isStig;
+  if (a.state === "none") return;
+  $("afPanel").hidden = false;
+  $("afTitle").textContent = isStig ? "Auto stig" : `Autofocus (${a.mode === "full" ? "full search" : "touch-up"})`;
+  const sc = a.scan || {};
+  $("afState").textContent = run ? `${sc.w}×${sc.h} · ${fmtDwell(sc.dwell_ns || 0)} · ${a.fps ? a.fps + " fps" : "…"}` : a.state;
+  $("afPhase").textContent = run ? a.phase || "starting" : a.state === "done" ? "done" : a.state === "aborted" ? "stopped: WD and stigmators restored" : `failed: ${a.error}`;
+  const r = a.result || {}, lines = [];
+  if (a.wd != null) lines.push(`WD ${(+a.wd).toFixed(4)} mm · stig ${a.stig[0]} ${a.stig[1]} · ${a.frames} frames · ${a.elapsed_s} s`);
+  if (r.wd_mm != null && !isStig) lines.push(`focus moved ${r.moved_um} µm, sharpness ×${r.gain} (DOF ~${r.dof_um} µm)`);
+  if (r.stig) lines.push(`stigmators ${r.start_stig.join(" ")} → ${r.stig.join(" ")} (${r.method}); astigmatism ${r.astig_start} → ${r.astig_end}; sharpness ×${r.gain}`);
+  $("afRes").textContent = lines.join("\n");
+  $("afStop").hidden = !run || a.in_job;          // inside a job: the job's Abort stops it
+  if (a.png_b64) $("afImg").src = `data:image/png;base64,${a.png_b64}`;
+  drawAfCurve(a);
+  placeAfImg();
+  if (!run && (a.log || []).length) { const m = a.log[a.log.length - 1]; if (a.state === "failed") toast(m); }
+  clearTimeout(afHideT);
+  if (!run) afHideT = setTimeout(() => { $("afImg").style.display = "none"; }, 300);
+  $("activity").textContent = run ? `${isStig ? "Auto stig" : "Autofocus"}: ${a.phase || "starting"}` : $("activity").dataset.job || "";
+}
+box.addEventListener("other", (e) => { if (e.detail.t === "af") showAF(e.detail); });
+fetch("/api/focus").then((r) => r.json()).then((a) => { if (a.state === "running" || a.state === "new") showAF(a); }).catch(() => {});
+window.addEventListener("resize", placeAfImg);
+
 // Settings table
 let settings = [];
 async function loadSettings() {
@@ -1099,6 +1206,7 @@ const bindPref = (id, key, num = true, ev = "change") => {
   });
 };
 bindPref("pDwellUnit", "dwellUnit"); bindPref("pBits", "bits"); bindPref("pHfw1", "hfw1"); bindPref("pFocusStep", "focusStepMm"); bindPref("pFineFocus", "fineFocusMm");
+bindPref("pAfSettle", "afSettle"); bindPref("pAfBudget", "afBudget");
 bindPref("pStigStep", "stigStep"); bindPref("pCtrX", "ctrX"); bindPref("pCtrY", "ctrY"); bindPref("pExtCtrl", "extCtrl");
 bindPref("pScanExt", "scanExt"); bindPref("pDemo", "demo");
 $("pDemo").addEventListener("change", () => worker.postMessage({ type: "demo", on: prefs.demo }));

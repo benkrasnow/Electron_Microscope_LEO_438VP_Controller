@@ -102,6 +102,35 @@ class Leo:
             raise LeoError(r.get("err", "refused"))
         return r
 
+    # ------------------------------------------------------------ autofocus / auto-stig
+    def focus_state(self):
+        """The current or last autofocus / auto-stig run (bridge focus_engine.py), without its frame."""
+        r = self._req("/api/focus")
+        r.pop("png_b64", None)
+        return r
+
+    def abort_focus(self):
+        return self._job_req("/api/focus/abort")
+
+    def autofocus(self, kind="focus", wait=True, timeout=180, **spec):
+        """Run autofocus (kind "focus") or auto-stigmation ("stig") in the bridge and, with wait,
+        return its final state ({"state": done|failed|aborted, "result", "log", ...}).
+        spec: mode "fine"|"full", region [x0, y0, x1, y1] (fractions of the field; default the
+        centre quarter), settle_ms, budget_ms, method (stig: auto|fft|hill-climb)."""
+        spec = {k: v for k, v in dict(spec, kind=kind).items() if v is not None}
+        r = self._job_req("/api/focus/start", spec)
+        if not wait:
+            return r
+        t0 = time.time()
+        while True:
+            time.sleep(0.5)
+            st = self.focus_state()
+            if st.get("state") not in ("new", "running"):
+                return st
+            if time.time() - t0 > timeout:
+                self.abort_focus()
+                raise LeoError(f"{kind} did not finish within {timeout:.0f} s (aborted)")
+
     # ------------------------------------------------------------ jobs
     def _job_req(self, path, job=None):
         r = self._req(path, b"" if job is None else (job if isinstance(job, str) else json.dumps(job)).encode())

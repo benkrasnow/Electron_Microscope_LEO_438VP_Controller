@@ -37,6 +37,14 @@
         <div class="scalebar" id="scalebar"><div class="bar"></div><span></span></div>
         <div class="crosshair" id="crosshair"></div>
         <div class="winbox" id="winBox" title="Focus window: drag to move, drag a corner to resize · Shift+click the image to place it · Esc to leave"><i data-c="nw"></i><i data-c="ne"></i><i data-c="sw"></i><i data-c="se"></i></div>
+        <img class="afimg" id="afImg" alt="">
+      </div>
+      <div class="afpanel" id="afPanel" hidden>
+        <div class="afhead"><b id="afTitle">Autofocus</b><span id="afState"></span><button class="ghost" id="afClose" title="Hide">✕</button></div>
+        <canvas id="afCurve" width="300" height="120"></canvas>
+        <div class="afphase" id="afPhase"></div>
+        <div class="afres" id="afRes"></div>
+        <button id="afStop" class="danger">■ Stop</button>
       </div>
       <div class="empty" id="empty">
         <div class="emptybox">
@@ -84,6 +92,11 @@
           </select>
         </label>
         <div class="photoest" id="winInfo">–</div>
+        <div class="afrow">
+          <button id="btnAF" title="Autofocus in the focus window (or, without one, a window in the centre). Touch-up: a short sweep around the present focus, for small height changes; it widens to a full search if the focus is not near. Full search: a wide sweep first.">Autofocus</button>
+          <button id="btnAS" title="Auto stigmator: autofocus, then measure the astigmatism from frames under and over focus, calibrate the stigmators and correct them, then focus again. Slower; needed once per imaging condition (kV, aperture, probe current, WD range).">Auto stig</button>
+          <select id="selAfMode" title="Autofocus search"><option value="fine">Touch-up</option><option value="full">Full search</option></select>
+        </div>
       </div>
       <hr class="faint">
       <div class="obigroup">
@@ -373,6 +386,8 @@
         <div class="field inline"><label>HFW at 1×</label><div class="num"><input id="pHfw1" type="number" min="1" step="1"><span class="unit">mm</span></div></div>
         <div class="field inline"><label>Focus / notch</label><div class="num"><input id="pFocusStep" type="number" min="0.001" step="0.01"><span class="unit">mm WD @100× (÷ mag/100)</span></div></div>
         <div class="field inline"><label>Fine focus</label><div class="num"><input id="pFineFocus" type="number" min="0.0001" step="0.001"><span class="unit">mm WD per pixel of drag @100× and below (÷ mag/100 above)</span></div></div>
+        <div class="field inline"><label>Autofocus settle</label><div class="num"><input id="pAfSettle" type="number" min="0" step="10"><span class="unit">ms after each lens change not scored</span></div></div>
+        <div class="field inline"><label>Autofocus frame</label><div class="num"><input id="pAfBudget" type="number" min="5" max="1000" step="5"><span class="unit">ms per window frame, at most (sets window pixels and dwell)</span></div></div>
         <div class="field inline"><label>Stig / notch</label><div class="num"><input id="pStigStep" type="number" min="1" step="1"><span class="unit">counts</span></div></div>
         <div class="field inline"><label>Centre X / Y sign</label><div class="num"><select id="pCtrX"><option value="1">+</option><option value="-1">−</option></select><select id="pCtrY"><option value="1">+</option><option value="-1">−</option></select></div></div>
         <label class="check"><input type="checkbox" id="pExtCtrl"> Send OBI ExternalCtrl on connect</label>

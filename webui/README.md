@@ -36,6 +36,8 @@ A new folder is used from the next Start OBI. If OBI is running, the window offe
 
 Only one bridge runs per port: a second start brings the running one's window forward and exits.
 
+**Simulation, no hardware:** `python webui/bridge.py --sim` runs a simulated control box and SEM (`sim_box.py`, `tools/sem_sim.py`) on http://localhost:8448, with the simulated OBI on port 2234, so it can run beside the real bridge. The page, jobs, the MCP tools and autofocus / auto-stig all work against it. The simulated specimen has detail at every magnification, and the image blurs with defocus and astigmatism. A hidden true focus and stigmator centre (`--sim-seed`) are printed in the log, so the results can be checked. Nothing is sent to the COM ports or the Glasgow.
+
 **From a console:**
 ```
 python webui/bridge.py [--open] [--start-obi]
@@ -63,6 +65,9 @@ Open **http://localhost:8438** in Chrome or Edge. The page must come from the br
 | `GET /api/job` | the current or last job: `state` (`running` / `paused` / `done` / `aborted` / `failed` / `none`), `captures` / `total`, `elapsed_s`, `left_s`, `step`, `out`, `error`, recent `log`. Also sent to every `/api` WebSocket as `{"t":"job",...}` about once a second |
 | `POST /api/job/pause` / `resume` / `abort` | pause after the current step; abort stops a capture within about a second (frames saved so far stay) |
 | `GET /api/job/preview.png` | the last captured frame, downscaled to ≤ 512 px with a 0.5–99.5 % stretch |
+| `POST /api/focus/start` | autofocus or auto-stig (below): `{"kind": "focus" \| "stig", "mode": "fine" \| "full", "region": [x0, y0, x1, y1], ...}`; replies at once |
+| `GET /api/focus` | the current or last run: `state` (`running` / `done` / `failed` / `aborted`), `phase`, `result`, the focus `curve` and `sweeps`, `stig_path`, `scan` (window pixels, dwell, ms per frame), `fps`, `log`. Also sent to every `/api` WebSocket as `{"t":"af",...}`, at up to 15 per second with the latest window frame (`png_b64`) |
+| `POST /api/focus/abort` | stop it; WD and stigmators go back to where they were |
 
 `leo_client.py` wraps the HTTP part for Python (standard library only):
 ```python
@@ -99,14 +104,59 @@ A job is a JSON list of steps that the bridge runs on its own: it keeps going wi
 | `{"capture": {"size": "2048x1536", "dwell_us": 32, "bits": 16, "name": "frame_{n:04d}"}}` | full-field OBI frame, saved as a TIFF with the microscope state in its ImageDescription; `n` counts captures |
 | `{"repeat": N, "var": "i", "steps": [...]}` | loop (nested up to 8 deep) |
 | `{"log": "text {i}"}` | a line in the job log |
+| `{"autofocus": {"mode": "fine", "on_fail": "continue"}}` | autofocus (below); sets the variables `af_wd` (mm) and `af_ok` (1 / 0). `mode` `fine` (default) is the touch-up and widens to a full search if needed; `full` searches wide first. Other options: `region`, `settle_ms`, `budget_ms`. If it fails, WD is restored and the job goes on (logged); `"on_fail": "stop"` ends the job instead |
+| `{"autostig": {...}}` | auto-stigmation, same options plus `method` (`auto` / `fft` / `hill-climb`); also sets `stig_x`, `stig_y` |
 
-Expressions: numbers, variables, `+ - * / // % **`, `sin cos tan sqrt abs min max round floor ceil radians degrees pi`. Top-level options: `out` (folder; default `~/Pictures/LEO_jobs/<date>_<name>`), `scan_ext` (default true: `scan ext` first), `dwell_unit_ns` (125), `hfw1_mm` (110, for the pixel size in the metadata).
+Any step can carry `"when": "expr"`: it runs only if the expression is not 0. Example: autofocus every 10th frame of a series with `{"autofocus": {}, "when": "i % 10 == 0"}`.
+
+Expressions: numbers, variables, `+ - * / // % **`, comparisons `== != < <= > >=` (1 or 0), `sin cos tan sqrt abs min max round floor ceil radians degrees pi`. Top-level options: `out` (folder; default `~/Pictures/LEO_jobs/<date>_<name>`), `scan_ext` (default true: `scan ext` first), `dwell_unit_ns` (125), `hfw1_mm` (110, for the pixel size in the metadata).
 
 The output folder gets the frames, `job.json` (the job as run), `job.log` (every job message, timestamped) and `frames.csv` (one row per frame: time, stage position, magnification, WD, kV, focus, stigmators, probe current, and `obi_retries`). If a frame fails because OBI crashed or wedged, the job waits for the bridge to restart OBI and scans that frame again, up to `"obi_retries"` times (default 3). An animation from it: `ffmpeg -framerate 24 -i frame_%04d.tif -pix_fmt yuv420p -vf "scale=out_range=pc" fly.mp4` (for 16-bit frames with a narrow range, set the levels first, e.g. in ImageJ, *Image → Adjust → Brightness/Contrast*, then *Save As → Image Sequence*).
 
 While a job runs it holds OBI (the applet serves one client): the page's live view pauses with "OBI taken by a running job" and resumes when the job ends. Developer → **Jobs** has an editor (kept in the browser), Check, Run, Pause / Resume, Abort, progress, the last frame and the log; the top bar's activity line shows the progress too.
 
 For good series: approach the stage from the same side each time (backlash), wait for the stage to settle after a move (`wait` after `wait_for stage_idle`), and keep the brightness / contrast fixed during the series.
+
+### Autofocus and auto-stig
+
+These run in the bridge (`focus_engine.py`, measures in `focus_metrics.py`): the page's buttons, job steps and the MCP tools all use the same engine. Like a job, it takes OBI from the page. It scans a small window fast and changes WD and the stigmators through the box, then gives OBI back, and the live view resumes. While it runs, the page shows the window's frames in place (green outline) and a panel with the focus curve, the progress and the result.
+
+**The window** is the focus window if it is on; otherwise a square in the centre, a quarter of the field's short side. Its pixel count and dwell are chosen so a frame takes at most "Autofocus frame" (50 ms by default, so over 15 frames/s), with the longest dwell that fits: up to 256 pixels on the long side, and at least 0.25 µs dwell. After every lens change, frames that began within "Autofocus settle" (100 ms by default) are not scored; they still go to the display. Both settings are in Developer → preferences.
+
+**Autofocus**, the method most SEMs use:
+- a through-focus sweep of a sharpness score;
+- a parabola fit of log(score) around the peak (a Gaussian focus curve);
+- finer sweeps around that peak.
+
+The score is the RMS contrast in a spatial-frequency band, as a fraction of the mean brightness, so a PMT gain change cancels. The white-noise floor is first measured in the spectrum's corners and subtracted. Without that, a blurred-out image is mostly noise and scores high again. Each sweep uses the band that matches its step: coarse sweeps look at large features, which change over a wider range of defocus, and fine sweeps at fine detail. A peak counts only when it stands well above the curve's noise and spans at least three points.
+
+The step sizes come from the depth of field, estimated from the window's pixel size and a 3 mrad beam convergence angle: DOF ≈ pixel / angle.
+- **Touch-up** (`fine`): a sweep of ±5 DOF around the present WD, about 2 s. Use it for small specimen-height changes, for example between frames of a series. If the peak is not inside the sweep, it becomes a full search.
+- **Full search** (`full`): ±30 DOF, widened up to ±100 DOF, and moved along when the peak is at an edge. Then the fine passes.
+
+The last approach to the best WD is from below, the same direction as the sweeps, because of objective hysteresis. A touch-up that ends no sharper than it started keeps the starting WD.
+
+**Auto-stig**, the through-focus method (Erasmus & Smith; Ong et al.):
+1. Autofocus, as a touch-up that widens to a full search if needed. Its curve width sets the distance δ for the next step.
+2. Take frames at WD − δ and WD + δ. With astigmatism the probe is a line one way below focus and the perpendicular way above it, so the two images are smeared in perpendicular directions. The 2θ moments of log(P_over / P_under), from the two power spectra, give an astigmatism vector (size and direction). The specimen's own directional texture is the same in both frames and cancels.
+3. Calibrate: measure the vector at stig X + d and stig Y + d (d = 150 counts, doubled if the response is lost in noise). This gives the 2×2 matrix from the two stigmators to the vector: their axes and gains at this magnification. The stigmator axes do not need to be known beforehand.
+4. Step both stigmators against the vector, and measure again (with more frame pairs as it gets small), until it is down to the noise.
+5. Autofocus again, since correcting the astigmatism moves the best focus.
+
+If the window has too little fine detail, or the calibration or the steps do not converge, it hill-climbs instead: 5-point parabola fits on stig X, then Y, with the step halved over 3 rounds. That is slower (about 25 s, against about 10–20 s).
+
+Use it once per imaging condition (kV, aperture, probe current, a large WD change). After that, autofocus alone handles specimen-height changes.
+
+Any failure or Stop puts WD and the stigmators back as they were. A running focus wobble is switched off during the run and back on afterwards. Autofocus refuses to run without the beam on. The focus wobble stays as it is, for manual stigmation and aperture alignment: it runs free on the box, not in step with OBI's frames, so the engine steps the focus itself instead.
+
+On the simulator, `tools/af_bench.py` runs trials with random hidden focus and stigmators. Results: autofocus within 0.1–0.3 DOF from 2–90 DOF away; auto-stig to within about 30 counts of the true centre from up to 400 counts off, in 10–25 s.
+
+**To check on the real SEM:**
+- the settle time the objective really needs (eddy currents, the EO link);
+- the convergence angle, which sets the DOF used for the step sizes;
+- the real frame rate with OBI's per-frame turnaround;
+- the stigmator step sizes against `Data.vac`'s limits;
+- whether the score's band suits real specimens and noise.
 
 ## MCP server (Claude controls the SEM)
 
@@ -198,6 +248,11 @@ Page preferences are kept in the browser (`localStorage`). Machine settings live
 | `leo_client.py` | Python client for the bridge API |
 | `mcp_server.py` | MCP server: tools for status, images, optics, stage, autofocus, commands with safety tiers, jobs |
 | `job_runner.py` | jobs: format and checking, the run engine, bridge-side OBI capture, TIFF / preview writing |
+| `focus_engine.py` | autofocus and auto-stig: window and dwell choice, sweeps, peak fits, stigmator calibration and correction, restore on failure |
+| `focus_metrics.py` | sharpness score (noise-corrected band contrast), astigmatism vector from a through-focus pair, peak fit (numpy) |
+| `sim_box.py` | `bridge.py --sim`: simulated control box, and the simulated OBI server |
+| `tools/sem_sim.py` | simulated SEM optics: specimen, defocus and astigmatism blur, stigmator axes, noise, lens settling (`python tools/sem_sim.py` self-tests the measures) |
+| `tools/af_bench.py` | bench test of autofocus / auto-stig on the simulator, no bridge needed |
 | `index.html`, `css/app.css` | layout and styling |
 | `js/app.js` | page logic: status rendering, controls, imaging, developer tools |
 | (all scripts) | plain scripts, not ES modules, so the page also runs from `file://` |
@@ -205,7 +260,7 @@ Page preferences are kept in the browser (`localStorage`). Machine settings live
 | `js/obi-worker.js` | Web Worker (started from a Blob of `obiWorkerMain`): OBI binary protocol (Synchronize / RasterRegion / RasterPixelRun / Flush), frame parsing with sync-cookie checks, demo source |
 | `js/viewer.js` | WebGL2 display (8-bit and 16-bit textures, black / white levels applied in the shader) |
 | `js/tiff.js` | 8/16-bit TIFF writer |
-| `tools/mock_obi.py` | stand-in OBI TCP server for testing without a Glasgow (`--pace 0` = as fast as possible) |
+| `tools/mock_obi.py` | stand-in OBI TCP server for testing without a Glasgow (`--pace 0` = as fast as possible; `--sim` renders the simulated SEM following a bridge's status) |
 
 ## Tested (2026-11-14, without the microscope)
 
@@ -215,6 +270,7 @@ Page preferences are kept in the browser (`localStorage`). Machine settings live
 - 2026-12-18: bridge `/api` with the real control box on COM3 (search by `hello`, `--box-serial`, status, commands, `list`, release / reconnect, page reconnecting to a restarted bridge, foreign Origin refused), `leo_client.py`, and imaging with the real OBI applet.
 - 2026-12-18: jobs with the real box and real OBI applet (no SEM, so the image is noise): 16- and 8-bit captures (TIFFs read back with Pillow, metadata, `frames.csv`, preview), capture time ≈ scan time, abort of a 34 s frame stopping at once with the next job clean, refused commands stopping the job (`optional` continuing), OBI taken from a live page and given back.
 - 2026-12-18: MCP server through an MCP client (stdio) with the real box and OBI applet: every tool, refusals with their reasons (raw, `set dbg.*`, `pump` / `beam on` / a job with `vent` without confirm), region images, autofocus sweep, job start and status with its preview while the page's live view gave OBI up and took it back. Found and fixed on the way: `localhost` costing 2 s per request on Windows (the bridge now listens on ::1 too), a restart from the console-less bridge leaving a window without a server. One `LIBUSB_ERROR_IO` from the Glasgow ended the OBI applet once (not reproduced in the next ~30 images): recorded, with leads and a test plan, in [notes/OBI_USB_ERRORS.md](../notes/OBI_USB_ERRORS.md), where every such error is to be logged.
+- 2026-12-18: autofocus and auto-stig on the simulator (`bridge.py --sim`), from the page (with and without the focus window), the API, a job (an `autostig` step, then an `autofocus` step every second frame with `when`) and the MCP client. Autofocus at 15 frames/s, 2 s for a touch-up, 8–10 s for a full search, ending within 1 µm of the hidden true focus (DOF 7 µm). Auto-stig reaching the true centre within about 30 counts. The live view resumed afterwards.
 - 2026-12-18: status window: started from a console, from a background shell and from the shortcut (pythonw); second start brings it forward; Start OBI, Restart with the new bridge taking over the OBI server it started (stand-in OBI on a spare port); OBI shown as listening without connecting to it.
 
 ## Assumptions to check on the real OBI

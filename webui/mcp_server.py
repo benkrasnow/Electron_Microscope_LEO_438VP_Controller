@@ -50,8 +50,10 @@ Rules:
 - Images: get_image returns a preview with 0.5-99.5 % stretch plus raw statistics. The field width
   is hfw_mm = 110 mm / magnification. stats.sharpness is a focus measure (higher = sharper) that is
   comparable between images of the same region, size and dwell. With no beam the image is noise.
-- Focus is set as working distance (WD, mm): set_optics(wd_mm=...). autofocus() sweeps WD and picks
-  the sharpest. Stigmators are counts 0..4095 (2048 = centre).
+- Focus is set as working distance (WD, mm): set_optics(wd_mm=...). autofocus() focuses
+  automatically (mode "fine" for touch-ups, "full" when far out); autostig() corrects the
+  stigmators (once per imaging condition, then autofocus alone). Stigmators are counts 0..4095
+  (2048 = centre). In jobs, use the "autofocus" / "autostig" steps (leo://jobs).
 - Stage: X/Y/Z in mm, tilt T / rotation R in degrees. Moves are clamped to the limits. For series,
   approach from the same direction each time (backlash) and wait a little after a move.
 - Repetitive or long acquisitions (series, fly-throughs, tiles) belong in a job: write it, call
@@ -216,29 +218,41 @@ async def move_stage(x_mm: float | None = None, y_mm: float | None = None, z_mm:
     return r
 
 
+def _focus_reply(st):
+    keep = ("state", "error", "result", "kind", "mode", "scan", "frames", "fps", "elapsed_s", "log", "wd", "stig")
+    r = {k: st.get(k) for k in keep}
+    sw = st.get("sweeps") or []
+    if sw:
+        r["last_sweep"] = sw[-1]
+    if st.get("stig_path"):
+        r["stig_path"] = st["stig_path"]
+    return r
+
+
 @mcp.tool()
-async def autofocus(span_mm: float = 1.0, steps: int = 9, size: str = "512x512", dwell_us: float = 1.0,
-                    region: list[float] | None = None, center_wd_mm: float | None = None) -> dict:
-    """Focus by WD sweep: images at `steps` WDs over +-span_mm/2 around the current (or given)
-    WD, sets the sharpest and returns the curve. Use a region with detail; narrow the span and
-    repeat for fine focus (span ~ 10 x field width is a good start at low mag). Needs the beam on
-    and a sample feature in view; with a flat or noisy image the result means nothing."""
-    st = await call(leo.status)
-    wd0 = center_wd_mm if center_wd_mm is not None else st["eo"]["wd"]
-    steps = max(3, min(31, int(steps)))
-    curve = []
-    for i in range(steps):
-        wd = wd0 - span_mm / 2 + span_mm * i / (steps - 1)
-        await send(f"wd {wd:.4f}")
-        await asyncio.sleep(0.15)
-        r = await call(leo.image, size, dwell_us, 16, region, 64, False)
-        curve.append({"wd_mm": round(wd, 4), "sharpness": r["stats"].get("sharpness"), "std": r["stats"].get("std")})
-    best = max(curve, key=lambda c: c["sharpness"] or 0)
-    await send(f"wd {best['wd_mm']:.4f}")
-    k = curve.index(best)
-    return {"best_wd_mm": best["wd_mm"], "set": True, "start_wd_mm": wd0, "curve": curve,
-            "at_edge": k in (0, len(curve) - 1),
-            "note": "best at the edge of the sweep: widen the span or move the centre" if k in (0, len(curve) - 1) else ""}
+async def autofocus(mode: str = "fine", region: list[float] | None = None, settle_ms: float | None = None,
+                    budget_ms: float | None = None, timeout_s: float = 180) -> dict:
+    """Autofocus in the bridge (fast window frames, >15 fps): a through-focus sweep of a sharpness
+    score, a parabola fit of the peak, then a finer sweep; sets the best WD and returns the result
+    and log. mode "fine" (default): short sweep around the present WD, for touch-ups after small
+    moves (it widens to a full search if needed); "full": wide search first. region [x0, y0, x1, y1]
+    (fractions of the field) picks the window; default the centre quarter. It needs the beam on and
+    detail in the window. On failure WD is restored (state "failed", with the reason)."""
+    st = await call(leo.autofocus, "focus", True, timeout_s, mode=mode, region=region, settle_ms=settle_ms,
+                    budget_ms=budget_ms)
+    return _focus_reply(st)
+
+
+@mcp.tool()
+async def autostig(method: str = "auto", region: list[float] | None = None, settle_ms: float | None = None,
+                   timeout_s: float = 240) -> dict:
+    """Automatic stigmator correction (slower, ~10-30 s): autofocus, then the astigmatism from
+    under- / over-focus frame pairs (FFT), a calibration of the two stigmators, steps against it,
+    and a final autofocus. method "auto" (FFT, hill-climb if that fails), "fft" or "hill-climb".
+    Needed once per imaging condition (kV, aperture, probe current, large WD change); afterwards
+    autofocus alone is enough. Stigmators and WD are restored if it fails."""
+    st = await call(leo.autofocus, "stig", True, timeout_s, method=method, region=region, settle_ms=settle_ms)
+    return _focus_reply(st)
 
 
 @mcp.tool()
@@ -255,10 +269,11 @@ async def stop() -> dict:
     """EMERGENCY STOP, same as the red STOP button: aborts any sequence, stops the stage, ramps the
     beam off. Always allowed; use it immediately when something looks wrong or the user says stop."""
     r = await call(leo.cmd, "safe", False)
-    try:
-        await call(leo.abort_job)
-    except ToolError:
-        pass
+    for f in (leo.abort_job, leo.abort_focus):
+        try:
+            await call(f)
+        except ToolError:
+            pass
     return r
 
 

@@ -2,6 +2,8 @@
 
 Features to develop later, after bring-up. These are not on the performance-test list (`PERFORMANCE_TESTS.md`), which is for comparing settings with the old system.
 
+> **Status 2026-12-18:** feature 1 mode A (autofocus) and feature 2 (auto stigmator) are implemented in the bridge: page buttons, job steps, MCP tools. They are tested on the simulator only. See `webui/README.md`, "Autofocus and auto-stig". Auto-stig uses the through-focus FFT method, with the 1-D hill-climb below as its fallback. Feature 1 mode B (C1/C2) is still to do; it can call the autofocus engine at each trial point.
+
 ## 1. "Optimize resolution" in the web UI (requested 2026-11-15)
 
 Image-based tuning of the column, instead of relying only on the LEO-32 model's calculated lens settings.

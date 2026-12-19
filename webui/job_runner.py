@@ -26,8 +26,19 @@ Steps:
                                      the microscope state in its description; n counts captures from 0
   {"repeat": N, "var": "i", "steps": [...]}
   {"log": "text {expr}"}
-Expressions: numbers, variables, + - * / // % **, and sin cos tan sqrt abs min max round floor
-ceil radians degrees pi. Top level: "name", "vars", "steps", "out" (folder; default
+  {"autofocus": {"mode": "fine" | "full", "region": [x0, y0, x1, y1], "on_fail": "continue" | "stop",
+                 "settle_ms": 100, "budget_ms": 50}}
+                                     autofocus (focus_engine.py) in a window of the field (default:
+                                     the centre quarter). "fine" (default) is the touch-up for small
+                                     height changes; it widens to a full search when it must. After
+                                     it, variables af_wd (mm) and af_ok (1 / 0) are set. On failure
+                                     WD is restored and, with on_fail "continue" (default), the job
+                                     goes on (logged); "stop" ends the job.
+  {"autostig": {...}}                auto-stigmation, the same options plus "method" ("auto",
+                                     "fft", "hill-climb"); sets af_wd, stig_x, stig_y, af_ok.
+Any step can carry "when": "expr": it runs only if expr is not 0, e.g. "when": "i % 10 == 0".
+Expressions: numbers, variables, + - * / // % **, comparisons (== != < <= > >=, giving 1 or 0),
+and sin cos tan sqrt abs min max round floor ceil radians degrees pi. Top level: "name", "vars", "steps", "out" (folder; default
 ~/Pictures/LEO_jobs/<date>_<name>), "scan_ext" (default true: "scan ext" first),
 "dwell_unit_ns" (125), "hfw1_mm" (110, field width at 1x for the metadata), "obi_retries"
 (default 3: tries again per frame after an OBI failure).
@@ -100,6 +111,19 @@ def evaluate(expr, env):
             if f is None:
                 raise JobError("operator not allowed")
             return f()
+        if isinstance(n, ast.Compare):
+            ops = {ast.Eq: lambda a, b: a == b, ast.NotEq: lambda a, b: a != b, ast.Lt: lambda a, b: a < b,
+                   ast.LtE: lambda a, b: a <= b, ast.Gt: lambda a, b: a > b, ast.GtE: lambda a, b: a >= b}
+            a = ev(n.left)
+            for op, rhs in zip(n.ops, n.comparators):
+                f = ops.get(type(op))
+                if f is None:
+                    raise JobError("comparison not allowed")
+                b = ev(rhs)
+                if not f(a, b):
+                    return 0
+                a = b
+            return 1
         if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in FUNCS and not n.keywords:
             return FUNCS[n.func.id](*[ev(a) for a in n.args])
         raise JobError(f"not allowed in an expression: {ast.dump(n)[:40]}")
@@ -441,6 +465,8 @@ class Job:
         self.obi_recover = obi_recover          # async (reason, wedged, stop) -> bool, from the bridge
         self.obi_retries = int(spec.get("obi_retries", 3))
         self.obi_failures = 0                   # frames scanned again after an OBI failure
+        self.focus_failures = 0                 # autofocus / autostig steps that failed (on_fail continue)
+        self.focus_run = None
         self.logf = None                        # job.log in the output folder
         self.state = "new"          # new / running / paused / done / aborted / failed
         self.error = ""
@@ -472,8 +498,10 @@ class Job:
                 tot["steps"] += 1
                 if tot["steps"] > MAX_STEPS:
                     raise JobError(f"more than {MAX_STEPS} steps")
-                if not isinstance(st, dict) or len(set(st) - {"optional", "timeout", "var", "steps"}) != 1:
+                if not isinstance(st, dict) or len(set(st) - {"optional", "timeout", "var", "steps", "when"}) != 1:
                     raise JobError(f"bad step {json.dumps(st)[:80]}")
+                if "when" in st:
+                    evaluate(st["when"], env)
                 if "cmd" in st:
                     text = render(st["cmd"], env)
                     word = text.split()[0] if text.split() else ""
@@ -516,6 +544,20 @@ class Job:
                         walk(st.get("steps", []), depth + 1)
                 elif "log" in st:
                     render(st["log"], env)
+                elif "autofocus" in st or "autostig" in st:
+                    k = "autofocus" if "autofocus" in st else "autostig"
+                    o = st[k]
+                    if not isinstance(o, dict):
+                        raise JobError(f'{k} takes options: {{"{k}": {{}}}}')
+                    if o.get("mode", "fine") not in ("fine", "full"):
+                        raise JobError(f"{k} mode is 'fine' or 'full'")
+                    if o.get("on_fail", "continue") not in ("continue", "stop"):
+                        raise JobError(f"{k} on_fail is 'continue' or 'stop'")
+                    if "region" in o:
+                        parse_region(o)
+                    tot["focus_runs"] = tot.get("focus_runs", 0) + 1
+                    tot["wait_s"] += 6 if k == "autofocus" and o.get("mode", "fine") == "fine" else 25
+                    env.update(af_wd=0.0, af_ok=1.0, stig_x=2048.0, stig_y=2048.0)
                 else:
                     raise JobError(f"unknown step {json.dumps(st)[:80]}")
 
@@ -538,6 +580,7 @@ class Job:
                 "captures": self.captures, "total": self.total_captures, "elapsed_s": round(el, 1),
                 "left_s": None if left is None else round(left, 1), "est_s": round(self.est_s, 1),
                 "out": self.out, "last_file": self.last_file, "obi_failures": self.obi_failures,
+                "focus_failures": self.focus_failures,
                 "log": self.history[-12:]}
 
     def say(self, msg):
@@ -560,6 +603,8 @@ class Job:
     def abort(self):
         self._abort = True
         self._resume.set()
+        if self.focus_run is not None:
+            self.focus_run.abort()
         self.obi.abort()
 
     def pause(self):
@@ -653,6 +698,8 @@ class Job:
     async def steps(self, steps, env):
         for st in steps:
             await self._gate()
+            if "when" in st and not evaluate(st["when"], env):
+                continue
             if "cmd" in st:
                 text = render(st["cmd"], env)
                 self.step_text = text
@@ -687,6 +734,37 @@ class Job:
                     await self.steps(st.get("steps", []), env)
             elif "log" in st:
                 self.say(render(st["log"], env))
+            elif "autofocus" in st or "autostig" in st:
+                await self.focus_step("focus" if "autofocus" in st else "stig", st.get("autofocus", st.get("autostig")), env)
+
+    async def focus_step(self, kind, o, env):
+        from focus_engine import FocusError, FocusRun
+        o = dict(o or {})
+        o.setdefault("dwell_unit_ns", self.unit)
+        o.setdefault("hfw1_mm", self.hfw1)
+        name = "autofocus" if kind == "focus" else "autostig"
+        self.step_text = f"{name} ({o.get('mode', 'fine')})"
+        self.changed()
+        run = FocusRun(kind, o, self.box, lambda m: self.say(m), self.notify, obi=self.obi)
+        self.focus_run = run
+        try:
+            r = await run.run()
+        finally:
+            self.focus_run = None
+        if self._abort:
+            raise JobError("aborted")
+        ok = run.state == "done"
+        s = self.status()["eo"]
+        env.update(af_ok=1.0 if ok else 0.0, af_wd=float(s["wd"]), stig_x=float(s["stigx"]), stig_y=float(s["stigy"]))
+        if not ok:
+            if o.get("on_fail", "continue") == "stop":
+                raise JobError(f"{name} failed: {run.error}")
+            self.focus_failures += 1
+            self.say(f"{name} failed ({run.error}); WD / stigmators kept as before, continuing")
+        elif kind == "focus":
+            self.say(f"{name}: WD {r['wd_mm']:.4f} mm ({r['moved_um']:+.1f} um)")
+        else:
+            self.say(f"{name}: stig {r['stig'][0]} {r['stig'][1]}, WD {r['wd_mm']:.4f} mm ({r['method']})")
 
     async def capture(self, c, env):
         w, h = parse_size(c)

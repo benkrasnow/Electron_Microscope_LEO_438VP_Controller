@@ -49,6 +49,12 @@ import webbrowser
 from box_link import ApiClient, BoxLink
 from job_runner import Job, JobError, snapshot
 
+try:
+    from focus_engine import FocusError, FocusRun
+except ImportError as _e:                 # numpy missing: everything else still works
+    FocusRun, FocusError = None, Exception
+    FOCUS_IMPORT_ERR = str(_e)
+
 ROOT = os.path.dirname(os.path.abspath(__file__))
 WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 MIME = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
@@ -129,7 +135,7 @@ async def obi_take():
     global obi_owner
     LOG("OBI: taken for a job / image" + (" (from a page)" if obi_owner not in (None, "job") else ""))
     if obi_owner is not None and obi_owner != "job" and obi_kick:
-        obi_kick("OBI taken by a job or script image: live view resumes when it is done")
+        obi_kick("OBI taken by a job, script image or autofocus: live view resumes when it is done")
         for _ in range(40):
             if obi_owner is None:
                 break
@@ -164,7 +170,7 @@ async def obi_session(ws, host, port):
         nonlocal tcp, kicked
         global obi_owner, obi_kick
         if obi_owner == "job":
-            await status("down", "OBI is in use by a job or script image: live view resumes when it is done")
+            await status("down", "OBI is in use by a job, script image or autofocus: live view resumes when it is done")
             return
         if obi_owner is not None and obi_owner is not ws:
             await status("down", "OBI is in use by another open page: close it, this page then connects")
@@ -232,6 +238,59 @@ async def obi_session(ws, host, port):
         release()
 
 
+def focus_busy(args):
+    """Why autofocus / auto-stig cannot start now, or None."""
+    job = args.job
+    if job and job.state in ("running", "paused"):
+        return f"job '{job.name}' is {job.state} and holds OBI"
+    if args.imaging:
+        return "an image is being taken"
+    f = args.focus
+    if f and f.state in ("new", "running"):
+        return f"{'autofocus' if f.kind == 'focus' else 'auto-stig'} is already running"
+    return None
+
+
+async def focus_api(path, method, body, args, reply_json):
+    """/api/focus: GET state; POST /api/focus/start {"kind": "focus"|"stig", ...}; POST /api/focus/abort.
+    Start replies at once; follow it with GET /api/focus or the {"t": "af"} lines on /api."""
+    f = args.focus
+    if path == "/api/focus" and method == "GET":
+        reply_json("200 OK", f.info() if f else {"t": "af", "state": "none"})
+    elif path == "/api/focus/abort" and method == "POST":
+        if not f or f.state not in ("new", "running"):
+            reply_json("409 Conflict", {"ok": False, "err": "no autofocus / auto-stig running"})
+            return
+        f.abort()
+        reply_json("200 OK", {"ok": True})
+    elif path == "/api/focus/start" and method == "POST":
+        if FocusRun is None:
+            reply_json("500 Internal Server Error", {"ok": False, "err": f"autofocus unavailable: {FOCUS_IMPORT_ERR}"})
+            return
+        busy = focus_busy(args)
+        if busy:
+            reply_json("409 Conflict", {"ok": False, "err": busy})
+            return
+        if args.box.state != "connected" or not args.box.status:
+            reply_json("409 Conflict", {"ok": False, "err": "control box not connected"})
+            return
+        try:
+            spec = json.loads(body.decode("utf-8", "replace")) if body.strip() else {}
+            def notify(info):
+                asyncio.ensure_future(args.box.broadcast(json.dumps(info)))
+            run = FocusRun(spec.get("kind", "focus"), spec, args.box, args.log, notify,
+                           obi_host=args.obi_host, obi_port=args.obi_port, obi_take=obi_take,
+                           obi_release=obi_give_back)
+        except (FocusError, ValueError, TypeError) as e:
+            reply_json("400 Bad Request", {"ok": False, "err": str(e)})
+            return
+        args.focus = run
+        asyncio.ensure_future(run.run())
+        reply_json("200 OK", dict(run.info(), ok=True, started=True))
+    else:
+        reply_json("404 Not Found", {"err": "unknown focus API path"})
+
+
 async def job_api(path, method, body, args, writer, reply_json):
     """/api/job...: check, start, state, pause / resume / abort, preview of the last frame."""
     job = args.job
@@ -251,6 +310,9 @@ async def job_api(path, method, body, args, writer, reply_json):
                 return
             if args.imaging:
                 reply_json("409 Conflict", {"ok": False, "err": "an image is being taken; try again in a moment"})
+                return
+            if args.focus and args.focus.state in ("new", "running"):
+                reply_json("409 Conflict", {"ok": False, "err": "autofocus / auto-stig is running; try again when it is done"})
                 return
             if args.box.state != "connected":
                 raise JobError("control box not connected")
@@ -278,6 +340,9 @@ async def job_api(path, method, body, args, writer, reply_json):
                 return
             if args.imaging:
                 reply_json("409 Conflict", {"ok": False, "err": "another image is being taken"})
+                return
+            if args.focus and args.focus.state in ("new", "running"):
+                reply_json("409 Conflict", {"ok": False, "err": "autofocus / auto-stig is running"})
                 return
             args.imaging = True
             try:
@@ -366,6 +431,11 @@ async def handle(reader, writer, args):
             await writer.drain()
             writer.close()
             return
+        if path == "/api/focus" or path.startswith("/api/focus/"):
+            await focus_api(path, method, body_raw, args, reply_json)
+            await writer.drain()
+            writer.close()
+            return
         if path.startswith("/api/job") or path == "/api/image":
             await job_api(path, method, body_raw, args, writer, reply_json)
             await writer.drain()
@@ -434,9 +504,13 @@ CREATE_NO_WINDOW = 0x08000000
 
 def parse_args():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--port", type=int, default=8438, help="HTTP port for the page (default 8438)")
+    ap.add_argument("--port", type=int, default=None, help="HTTP port for the page (default 8438; 8448 with --sim)")
     ap.add_argument("--obi-host", default="localhost", help="OBI applet TCP host")
-    ap.add_argument("--obi-port", type=int, default=2224, help="OBI applet TCP port (default 2224)")
+    ap.add_argument("--obi-port", type=int, default=None, help="OBI applet TCP port (default 2224; 2234 with --sim)")
+    ap.add_argument("--sim", action="store_true",
+                    help="simulated control box and SEM (sim_box.py, tools/sem_sim.py): no hardware is opened; "
+                         "for trying the page, autofocus and auto-stig")
+    ap.add_argument("--sim-seed", type=int, default=1, help="--sim: seed for the hidden true focus / stigmators")
     ap.add_argument("--box-serial", help="USB serial number of the control-box Teensy (skips the search)")
     ap.add_argument("--box-port", help="serial port of the control box, e.g. COM3 (skips the search)")
     ap.add_argument("--no-box", action="store_true", help="do not open the control box (imaging only)")
@@ -449,7 +523,14 @@ def parse_args():
     ap.add_argument("--obi-stock", action="store_true",
                     help="start OBI without the Glasgow dropped-client fix (to reproduce event 2)")
     ap.add_argument("--obi-trace", action="store_true", help="write OBI's TRACE lines to logs/obi.log (large)")
-    return ap.parse_args()
+    a = ap.parse_args()
+    if a.port is None:
+        a.port = 8448 if a.sim else 8438
+    if a.obi_port is None:
+        a.obi_port = 2234 if a.sim else 2224
+    if a.sim:
+        a.obi_host, a.start_obi = "127.0.0.1", False
+    return a
 
 
 def existing_bridge(port):
@@ -480,7 +561,15 @@ async def serve(args, started):
     log = args.log
     args.loop = asyncio.get_running_loop()
     args.stop = asyncio.Event()
-    args.box = BoxLink(port=args.box_port, serial_number=args.box_serial, enabled=not args.no_box, log=log)
+    if args.sim:
+        from sim_box import SimBox, start_sim_obi
+        args.box = SimBox(log)
+        try:
+            args.sim_obi = await start_sim_obi(args.box, args.obi_port, args.sim_seed, log)
+        except OSError as e:
+            log(f"simulated OBI: port {args.obi_port} in use ({e})")
+    else:
+        args.box = BoxLink(port=args.box_port, serial_number=args.box_serial, enabled=not args.no_box, log=log)
     server = None
     for _ in range(40):                     # a bridge being restarted may still hold the port briefly
         try:
@@ -539,6 +628,7 @@ def main():
         args.obi_dir_source = "none"
     args.job = None
     args.imaging = False
+    args.focus = None
     args.window = None
     args.error = None
     args.crashed = None
@@ -578,9 +668,12 @@ def main():
              "bridge_pid": os.getpid()}
         if j is not None and j.state in ("running", "paused"):
             c.update(job=j.name, job_step=j.step_text, job_captures=j.captures, job_out=j.out)
+        f = args.focus
+        if f is not None and f.state in ("new", "running"):
+            c.update(focus=f"{f.kind} {f.mode}: {f.phase}")
         return c
     args.obi = None
-    if args.obi_host in ("localhost", "127.0.0.1", "::1"):
+    if args.obi_host in ("localhost", "127.0.0.1", "::1") and not args.sim:
         from obi_service import ObiService
         args.obi = ObiService(args.obi_dir, args.obi_port, log, auto=args.start_obi, stock=args.obi_stock,
                               trace=args.obi_trace, context=obi_context)
