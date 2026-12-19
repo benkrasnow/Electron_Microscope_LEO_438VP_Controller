@@ -2,7 +2,9 @@
 
 The OBI applet server (`pdm server` = `python -m obi.launch`) sometimes dies, with a USB error from the Glasgow or (event 2) a network error. They have happened before, on this setup, before this log was started.
 
-**Status (2026-12-18).** One cause is found and fixed in a test launcher: on Windows, a client hanging up while the applet is still sending to it ends the applet (event 2, [Glasgow bug](#cause-found-glasgow-serverendpoint-on-windows-event-2)). Both events came right after a client was dropped and another connected at once. The `LIBUSB_ERROR_IO` of event 1 is not explained yet. Each occurrence gets an entry below, with everything known at the time, so that a pattern can be found and the cause fixed. Add new events at the end of [Events](#events), using the [template](#template-for-a-new-event).
+**Status (2026-12-18).** One cause is found, and fixed in the launcher the bridge now uses (`webui/obi_launch.py`): on Windows, a client hanging up while the applet is still sending to it ends the applet (event 2, [Glasgow bug](#cause-found-glasgow-serverendpoint-on-windows-event-2)). Both events came right after a client was dropped and another connected at once. The `LIBUSB_ERROR_IO` of event 1 is not explained yet.
+
+**For long acquisitions** the bridge now records and recovers from OBI failures by itself (see [Crash records and recovery](#crash-records-and-recovery-2026-12-18)). Each crash or wedge leaves a record in `webui/logs/crashes/` and a line in `webui/logs/obi_crashes.csv`. **Copy each one into [Events](#events) here**, with what the record can't know: the SEM state, setup changes, anything seen on the screen. Each occurrence gets an entry below, with everything known at the time, so that a pattern can be found and the cause fixed. Add new events at the end of [Events](#events), using the [template](#template-for-a-new-event).
 
 ## Setup (as of 2026-12-18, PC DESKTOP-5L6IUON)
 
@@ -161,7 +163,7 @@ D: root: Logger is shutting down
 **After the crash.**
 - **Restarting the applet did not help.** After a `pdm server` restart it accepted connections and commands, but returned no data: 27 `drop` cycles and two plain frames all timed out.
 - Glasgow had skipped loading the bitstream ("device already has bitstream ID"), so the gateware kept the state it had when the applet died mid-stream. It was **wedged**.
-- **What fixed it:** starting the applet with the bitstream reloaded (`obi_launch_patched.py --reload`). No replug was needed.
+- **What fixed it:** starting the applet with the bitstream reloaded (`--reload` of the launcher, now `webui/obi_launch.py`). No replug was needed.
 - In event 1, by contrast, a plain restart worked.
 
 **Cause: found.** See [below](#cause-found-glasgow-serverendpoint-on-windows-event-2).
@@ -202,7 +204,7 @@ D: root: Logger is shutting down
 - **What follows:** the uncaught error escapes `forward_out`, the TaskGroup cancels everything, and the applet exits. If that happens mid-frame, the gateware is left wedged until the bitstream is reloaded.
 - **Upstream is not fixed:** as of 2026-12-18 the same `except` line is on Glasgow `main`.
 - **When it happens:** every time a client hangs up while a frame is streaming, which the bridge does on purpose when a job or image displaces the live page. Whether it fires is a race (it needs a write still pending on the old socket), so it is rare per drop.
-- **The fix:** catch `ConnectionError` (whose subclasses are those two, plus `ConnectionAbortedError` and `ConnectionRefusedError`) in `_refill`. It is applied in memory by `webui/tools/obi_launch_patched.py`; the OBI/Glasgow install is unchanged. The launcher logs "treated as end-of-stream (patched…)" each time the fix catches one.
+- **The fix:** catch `ConnectionError` (whose subclasses are those two, plus `ConnectionAbortedError` and `ConnectionRefusedError`) in `_refill`. It is applied in memory by the launcher (then `webui/tools/obi_launch_patched.py`, now `webui/obi_launch.py`, which the bridge uses); the OBI/Glasgow install is unchanged. The launcher logs a warning, "client connection ended with ConnectionAbortedError … treated as end-of-stream", each time the fix catches one: **search `obi.log` for "treated as end-of-stream"** to see whether it has happened.
 - **Tests of the patched applet (17:10–17:27, after `--reload`):**
   - 183 `drop` cycles in 7 min: 0 failures;
   - 423 cycles of all patterns in 9 min: 0 failures, 0.89 GB.
@@ -250,28 +252,48 @@ D: root: Logger is shutting down
     ```
     python webui/tools/obi_stress.py --label "libusb0, Renesas port 8, patched" --hours 2 --wait-restart
     ```
-  - **Matrix:** start the applet with `obi_launch_patched.py` (so event 2 can't hide anything else), and run for hours in each configuration: driver (libusb-win32 / WinUSB / libusbK) × controller (Renesas / Intel). The error rate per configuration then says which one is to blame. Then run the stock applet once more, long enough to catch event 2 again, as the baseline for the patch.
-- **Applet launcher with the fix: `webui/tools/obi_launch_patched.py`.** It runs `obi.launch` with the event-2 fix applied in memory. `--reload` forces the bitstream to load again, which cures the wedged state. Run it from the OBI software folder with the venv's Python:
-  ```
-  cd C:\OBI823\Open-Beam-Interface\software
-  .venv\Scripts\python.exe "<repo>\webui\tools\obi_launch_patched.py" --reload
-  ```
-  The bridge window's Start OBI still runs the stock `obi.launch`.
-- **Watchdog (to add to the bridge window).** If the applet process exits, or port 2224 closes, log it with the OBI output tail and restart it, so a job loses one frame instead of the rest of the run. That needs OBI to be started from the window (Start OBI, or `--start-obi`), which captures its output in `webui/logs/obi.log`.
+  - **Matrix:** start the applet with `webui/obi_launch.py`, the normal way now (so event 2 can't hide anything else), and run for hours in each configuration: driver (libusb-win32 / WinUSB / libusbK) × controller (Renesas / Intel). The error rate per configuration then says which one is to blame. Then run the stock applet once more, long enough to catch event 2 again, as the baseline for the patch.
+- **Launcher and watchdog: done** (2026-12-18), see the next section. The stock applet, without the fix, for a baseline run: start the bridge with `--obi-stock`.
 - **Report upstream:**
   - **Event 2 now:** a one-line fix for Glasgow's `ServerEndpoint._refill` on Windows (catch `ConnectionError`), plus the wedged-gateware observation.
   - **To the OBI developers:** the July crash they were looking at is a GUI-side death with no Python traceback; the server survived it (from the Jul20c logs).
   - **Event 1:** once the driver × controller runs say something.
 - **Avoid the trigger in the bridge.** Before closing a displaced client's OBI socket, it could send Abort and read until the applet is quiet, so that no write is pending when it closes. That would also need the page's own disconnects (tab closed) to be survivable, which only the Glasgow fix gives.
 
-## Logging now in place (2026-12-18)
+## Crash records and recovery (2026-12-18)
 
-- **`webui/logs/bridge.log`.** The bridge, when started without a console, writes this file, with millisecond timestamps. It records:
-  - each OBI hand-over: "page connected", "page link closed (reason)", "taken for a job / image (from a page)", "job / image done";
-  - failed images;
-  - job events.
-- **`webui/logs/obi.log`.** An applet server started from the bridge window writes its output here. Its lines also go into `bridge.log`, timestamped.
-- **A `pdm server` started by hand or by Claude** logs only to its console and has no timestamps. Prefer starting it from the bridge window, so the next event is fully recorded.
+**How OBI is started now.** The bridge (`--start-obi`, as the desktop shortcut does, or Start OBI in its window) runs `webui/obi_launch.py` with the OBI venv's Python, through `webui/obi_service.py`. The launcher does four things, all in memory; the OBI and Glasgow install is unchanged:
+- it applies the event-2 fix;
+- every log line gets a millisecond timestamp;
+- TRACE lines stay in memory (the last 4000 of them), so `obi.log` grows by kilobytes, not gigabytes;
+- a crash is logged with its traceback, and the in-memory TRACE lines are saved next to it.
+
+**Logs** (all in `webui/logs/`, git-ignored):
+
+| File | What it holds |
+|---|---|
+| `obi.log` | the applet's log, timestamped, without TRACE; rotates at 20 MB (5 old files kept: `obi.log.1` …) |
+| `obi_console.log` | the applet's console: start-up prints and crash tracebacks, with a header per start |
+| `bridge.log` | the bridge, timestamped: OBI hand-overs (page connected / closed, taken for a job or image), OBI's log lines, crashes, restarts, job messages |
+| `obi_crashes.csv` | one line per crash, wedge, failed start and recovery: time, kind, uptime, exit code, error, who had OBI, the job, its step and frame count, record file |
+| `crashes/<time>_<kind>.log` | the record of one event: the error, pid, exit code, uptime, who had OBI and the job context, the tails of `obi.log` and `obi_console.log`, and the trace file |
+| `crashes/<time>_obi_trace.log` | the last 4000 TRACE lines before a crash, saved by the launcher (only for a crash with a Python exception) |
+| `<job folder>/job.log`, `frames.csv` | every job message, timestamped; per frame an `obi_retries` column |
+
+**The watchdog** (on with `--start-obi`). It checks once a second.
+- **Crash:** the applet process ends, or OBI's port closes, without Stop OBI being pressed. The watchdog writes a crash record and starts OBI again with the bitstream reloaded. That takes about 4–5 s.
+- **Wedge:** a job's frame gets no data within its timeout (1.5 × scan time + 15 s) while OBI still listens. The job asks for recovery, the service writes a wedge record, kills OBI and starts it again with the bitstream reloaded.
+- **Limit:** at most 6 restarts in 30 min. Then it stops trying, says so in the window, and waits for Start OBI.
+- **The job** scans the failed frame again once OBI is back, up to `"obi_retries"` times per frame (default 3). Nothing else is repeated: the stage and optics stay where they were. If OBI does not come back, the job fails with the reason.
+- **The page's live view** reconnects by itself every 2 s.
+- **The bridge window's OBI row** shows restarts and the number of crashes and wedges this session.
+
+**Tested 2026-12-18** on the real Glasgow, with a 50-frame job (512², 1 µs):
+- OBI's process was killed after 10 frames: crash record with the job's context, OBI back in 4 s, frame 10 scanned again, 50 of 50 saved, 6 s lost.
+- OBI's process was frozen (suspended), so it listened but sent nothing, like event 2's wedge: frame 8 timed out after 15 s, wedge record, OBI killed and back in 4 s, 50 of 50 saved.
+- A real event-2 crash under the patched launcher has not happened in testing (see above); if it does, the launcher's warning appears in `obi.log` instead of a crash.
+
+**Not covered:** an OBI started by hand (`pdm server`) has none of this: no timestamps, no crash record, and no restart unless the bridge has `--start-obi`, in which case it starts its own OBI after the hand-started one dies. Single images (`/api/image`, MCP `get_image`) are not retried: they report the error, and the next call finds OBI restarted.
 
 ## Template for a new event
 
@@ -285,5 +307,7 @@ After: was the device still enumerated? Windows System log (USB, Kernel-PnP) ent
   restart work, or did it need a replug or a power cycle? Was the bitstream still loaded?
 Setup changes since the last event: driver, USB port / controller, OBI or glasgow version, cables,
   stock or patched launcher.
+Record: webui/logs/crashes/<file> and its obi_crashes.csv line; did the watchdog recover it, and
+  what did the job lose?
 Full traceback.
 ```

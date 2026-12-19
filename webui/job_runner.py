@@ -29,10 +29,17 @@ Steps:
 Expressions: numbers, variables, + - * / // % **, and sin cos tan sqrt abs min max round floor
 ceil radians degrees pi. Top level: "name", "vars", "steps", "out" (folder; default
 ~/Pictures/LEO_jobs/<date>_<name>), "scan_ext" (default true: "scan ext" first),
-"dwell_unit_ns" (125), "hfw1_mm" (110, field width at 1x for the metadata).
+"dwell_unit_ns" (125), "hfw1_mm" (110, field width at 1x for the metadata), "obi_retries"
+(default 3: tries again per frame after an OBI failure).
 
-Output folder: the frames, job.json (the job as run) and frames.csv (one row per capture with
-time, stage position and optics).
+OBI failures: if a frame fails because OBI died, wedged (no data) or dropped the connection, the
+job asks the bridge's OBI service to recover (restart OBI with the bitstream reloaded, see
+obi_service.py), waits for it and scans the same frame again, up to "obi_retries" times; nothing
+else is repeated, so the stage and optics are where they were. Each retry is in the job log and in
+frames.csv's obi_retries column; the crash itself in webui/logs/obi_crashes.csv.
+
+Output folder: the frames, job.json (the job as run), frames.csv (one row per capture with
+time, stage position and optics) and job.log (every job message, timestamped).
 """
 import ast
 import asyncio
@@ -420,7 +427,8 @@ async def snapshot(spec, box, obi_host, obi_port, obi_take, obi_release, unit_ns
 
 
 class Job:
-    def __init__(self, spec, box, obi_host, obi_port, log, obi_take=None, obi_release=None, notify=None):
+    def __init__(self, spec, box, obi_host, obi_port, log, obi_take=None, obi_release=None, notify=None,
+                 obi_recover=None):
         if not isinstance(spec, dict) or not isinstance(spec.get("steps"), list):
             raise JobError('a job is {"name":..., "steps":[...]}')
         self.spec = spec
@@ -430,6 +438,10 @@ class Job:
         self.hfw1 = float(spec.get("hfw1_mm", 110))
         self.obi = ObiCapture(obi_host, obi_port)
         self.obi_take, self.obi_release, self.notify = obi_take, obi_release, notify
+        self.obi_recover = obi_recover          # async (reason, wedged, stop) -> bool, from the bridge
+        self.obi_retries = int(spec.get("obi_retries", 3))
+        self.obi_failures = 0                   # frames scanned again after an OBI failure
+        self.logf = None                        # job.log in the output folder
         self.state = "new"          # new / running / paused / done / aborted / failed
         self.error = ""
         self.step_text = ""
@@ -525,13 +537,20 @@ class Job:
         return {"t": "job", "state": self.state, "name": self.name, "error": self.error, "step": self.step_text,
                 "captures": self.captures, "total": self.total_captures, "elapsed_s": round(el, 1),
                 "left_s": None if left is None else round(left, 1), "est_s": round(self.est_s, 1),
-                "out": self.out, "last_file": self.last_file, "log": self.history[-12:]}
+                "out": self.out, "last_file": self.last_file, "obi_failures": self.obi_failures,
+                "log": self.history[-12:]}
 
     def say(self, msg):
         line = f"{datetime.datetime.now():%H:%M:%S} {msg}"
         self.history.append(line)
         self.history = self.history[-200:]
         self.log(f"job {self.name}: {msg}")
+        if self.logf is not None:
+            try:
+                self.logf.write(f"{datetime.datetime.now():%Y-%m-%d %H:%M:%S.%f}"[:-3] + f" {msg}\n")
+                self.logf.flush()
+            except (OSError, ValueError):
+                pass
 
     def changed(self):
         if self.notify:
@@ -571,10 +590,11 @@ class Job:
         os.makedirs(self.out, exist_ok=True)
         with open(os.path.join(self.out, "job.json"), "w", encoding="utf-8") as f:
             json.dump(self.spec, f, indent=2)
+        self.logf = open(os.path.join(self.out, "job.log"), "a", encoding="utf-8")
         self.csv_f = open(os.path.join(self.out, "frames.csv"), "w", newline="", encoding="utf-8")
         self.csv = csv.writer(self.csv_f)
         self.csv.writerow(["n", "file", "time", "elapsed_s", "x_mm", "y_mm", "z_mm", "t_deg", "r_deg", "mag", "wd_mm",
-                           "kv", "focus", "stig_x", "stig_y", "probe_pa", "beam", "scan_s"])
+                           "kv", "focus", "stig_x", "stig_y", "probe_pa", "beam", "scan_s", "obi_retries"])
         self.state, self.t0 = "running", time.time()
         self.say(f"started: {self.total_captures} captures, about {fmt_dur(self.est_s)}; output {self.out}")
         self.changed()
@@ -600,6 +620,12 @@ class Job:
             self.t_end = time.time()
             self.obi.close()
             self.csv_f.close()
+            if self.obi_failures:
+                self.say(f"OBI failures during the job: {self.obi_failures} (each followed by a recovery and a "
+                         "new scan of the frame; see webui/logs/obi_crashes.csv)")
+            if self.logf is not None:
+                self.logf.close()
+                self.logf = None
             if self.obi_release:
                 self.obi_release()
             self.changed()
@@ -676,7 +702,7 @@ class Job:
         s0 = self.status()
         skipped0 = self.obi.skipped
         region = parse_region(c)
-        data = await self.obi.frame(w, h, bits, d, timeout=scan_s * 1.5 + 15, unit_ns=self.unit, region=region)
+        data, tries = await self.frame_retrying(name, w, h, bits, d, scan_s, region)
         if self.obi.skipped != skipped0:
             self.say(f"skipped {self.obi.skipped - skipped0} stale bytes from OBI before this frame")
         s = self.status()
@@ -689,12 +715,61 @@ class Job:
         p = s0["stg"]["pos"]
         self.csv.writerow([self.captures, name, meta["date"], round(time.time() - self.t0, 2), *p, s0["eo"]["mag"],
                            s0["eo"]["wd"], s0["eht"]["kvset"], s0["eo"]["focus"], s0["eo"]["stigx"], s0["eo"]["stigy"],
-                           s0["eo"]["probe"], s0["eht"]["beam"], round(scan_s, 3)])
+                           s0["eo"]["probe"], s0["eht"]["beam"], round(scan_s, 3), tries])
         self.csv_f.flush()
         self.captures += 1
         self.last_file = path
         self.say(f"saved {name}")
         self.changed()
+
+    async def frame_retrying(self, name, w, h, bits, d, scan_s, region):
+        """One frame; after an OBI failure, recover OBI and scan the same frame again."""
+        tries = 0
+        while True:
+            try:
+                data = await self.obi.frame(w, h, bits, d, timeout=scan_s * 1.5 + 15, unit_ns=self.unit,
+                                            region=region)
+                if tries:
+                    self.say(f"{name}: scanned after {tries} retr{'y' if tries == 1 else 'ies'}")
+                return data, tries
+            except JobError as e:
+                err = str(e)
+                if self._abort or err == "aborted":
+                    raise
+                if tries >= self.obi_retries:
+                    raise JobError(f"{err} (gave up after {tries} retr{'y' if tries == 1 else 'ies'})") from None
+                tries += 1
+                self.obi_failures += 1
+                wedged = "timed out" in err
+                self.say(f"OBI failed on {name}: {err}; recovering OBI and scanning it again "
+                         f"(retry {tries} of {self.obi_retries})")
+                self.step_text = f"recovering OBI ({err[:60]})"
+                self.changed()
+                self.obi.close()
+                t0 = time.time()
+                if "out of step" in err:
+                    ok = True                       # data error: a new connection resynchronises
+                elif self.obi_recover is not None:
+                    ok = await self.obi_recover(err, wedged, lambda: self._abort)
+                else:
+                    ok = await self._wait_listening(120)
+                if self._abort:
+                    raise JobError("aborted") from None
+                if not ok:
+                    raise JobError(f"{err}; OBI did not come back") from None
+                self.say(f"OBI is back after {time.time() - t0:.0f} s")
+                await asyncio.sleep(1.0)
+
+    async def _wait_listening(self, timeout):
+        t_end = time.time() + timeout
+        while time.time() < t_end and not self._abort:
+            try:
+                r, w = await asyncio.wait_for(asyncio.open_connection(self.obi.host, self.obi.port), 3)
+                w.close()
+                return True
+            except Exception:  # noqa: BLE001
+                await asyncio.sleep(2)
+        return False
 
     @staticmethod
     def _save(path, w, h, bits, data, desc):

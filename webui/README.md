@@ -12,7 +12,7 @@ This is the operator interface for the microscope. It runs in **Chrome or Edge**
 
 **Usual way: the desktop shortcut "LEO 438VP"** (made by `powershell -ExecutionPolicy Bypass -File webui\tools\make_shortcut.ps1`). It starts the bridge without a console, starts the OBI applet server if it is not already running, and opens the page. If the bridge is already running it only brings its window forward and opens the page, so it is always safe to double-click.
 
-If OBI dies with a USB error, add it to [notes/OBI_USB_ERRORS.md](../notes/OBI_USB_ERRORS.md): `webui/logs/bridge.log` (timestamped, with every OBI hand-over) and `webui/logs/obi.log` hold what is needed.
+**OBI crashes.** With `--start-obi` (the shortcut) the bridge watches OBI. If OBI crashes or wedges (sends no data), the bridge writes a record, restarts it with the bitstream reloaded (about 5 s), and a running job scans the failed frame again, so long acquisitions keep going. Each event is in `webui/logs/obi_crashes.csv`, with its record in `webui/logs/crashes/`. Add each to [notes/OBI_USB_ERRORS.md](../notes/OBI_USB_ERRORS.md), which lists all the log files.
 
 **The status window.** The bridge always opens a small window, however it was started (shortcut, console, a script, Claude), so a running bridge is always on the desktop / taskbar as "LEO 438VP bridge - :8438". It shows:
 
@@ -24,7 +24,7 @@ If OBI dies with a USB error, add it to [notes/OBI_USB_ERRORS.md](../notes/OBI_U
 | Clients | pages and scripts connected to `/api` |
 | Job | the running or last job, frames and time left |
 
-Buttons: **Open page**, **Release box / Connect box**, **Start OBI / Stop OBI** (the applet server, `python -m obi.launch` from the OBI folder's `.venv`, as `pdm server` does; output in `webui/logs/obi.log`; one started from a window survives a bridge restart and the new bridge takes it over; one started elsewhere is shown as such and left alone), **Restart** (after a code update: the bridge stops and starts again with the same options) and **Stop**. Closing the window stops the bridge (it asks first and warns when a job is running) and the OBI server it started. The window's log has what the console shows.
+Buttons: **Open page**, **Release box / Connect box**, **Start OBI / Stop OBI** (the applet server, run by `webui/obi_launch.py` with the OBI folder's `.venv`, as `pdm server` does but with the Glasgow dropped-client fix, timestamped rotating `webui/logs/obi.log` and crash capture; `--obi-stock` runs it without the fix, `--obi-trace` keeps the large TRACE output; one started from a window survives a bridge restart and the new bridge takes it over; one started elsewhere is shown as such and left alone), **Restart** (after a code update: the bridge stops and starts again with the same options) and **Stop**. Closing the window stops the bridge (it asks first and warns when a job is running) and the OBI server it started. The window's log has what the console shows.
 
 Only one bridge runs per port: a second start brings the running one's window forward and exits.
 
@@ -94,7 +94,7 @@ A job is a JSON list of steps that the bridge runs on its own: it keeps going wi
 
 Expressions: numbers, variables, `+ - * / // % **`, `sin cos tan sqrt abs min max round floor ceil radians degrees pi`. Top-level options: `out` (folder; default `~/Pictures/LEO_jobs/<date>_<name>`), `scan_ext` (default true: `scan ext` first), `dwell_unit_ns` (125), `hfw1_mm` (110, for the pixel size in the metadata).
 
-The output folder gets the frames, `job.json` (the job as run) and `frames.csv` (one row per frame: time, stage position, magnification, WD, kV, focus, stigmators, probe current). An animation from it: `ffmpeg -framerate 24 -i frame_%04d.tif -pix_fmt yuv420p -vf "scale=out_range=pc" fly.mp4` (for 16-bit frames with a narrow range, set the levels first, e.g. in ImageJ, *Image → Adjust → Brightness/Contrast*, then *Save As → Image Sequence*).
+The output folder gets the frames, `job.json` (the job as run), `job.log` (every job message, timestamped) and `frames.csv` (one row per frame: time, stage position, magnification, WD, kV, focus, stigmators, probe current, and `obi_retries`). If a frame fails because OBI crashed or wedged, the job waits for the bridge to restart OBI and scans that frame again, up to `"obi_retries"` times (default 3). An animation from it: `ffmpeg -framerate 24 -i frame_%04d.tif -pix_fmt yuv420p -vf "scale=out_range=pc" fly.mp4` (for 16-bit frames with a narrow range, set the levels first, e.g. in ImageJ, *Image → Adjust → Brightness/Contrast*, then *Save As → Image Sequence*).
 
 While a job runs it holds OBI (the applet serves one client): the page's live view pauses with "OBI taken by a running job" and resumes when the job ends. Developer → **Jobs** has an editor (kept in the browser), Check, Run, Pause / Resume, Abort, progress, the last frame and the log; the top bar's activity line shows the progress too.
 
@@ -183,7 +183,8 @@ Page preferences are kept in the browser (`localStorage`). Machine settings live
 | `bridge_window.py` | the bridge's status window (tkinter) and the OBI applet server it can start |
 | `tools/make_shortcut.ps1` | makes the desktop shortcut "LEO 438VP" |
 | `tools/obi_stress.py` | stress test of the OBI applet / Glasgow link, for [notes/OBI_USB_ERRORS.md](../notes/OBI_USB_ERRORS.md) |
-| `tools/obi_launch_patched.py` | starts the OBI applet with the fix for Glasgow's Windows dropped-client crash (event 2 there); `--reload` reloads the bitstream |
+| `obi_launch.py` | starts the OBI applet: Glasgow dropped-client fix (event 2 of the notes), timestamped rotating log, crash capture, `--reload` |
+| `obi_service.py` | the bridge's OBI service: start / stop, log tail, watchdog, crash records, recovery for jobs |
 | `tools/make_icon.py`, `icons/` | draws the LEO 438VP icon (a stylized SEM column) used by the shortcut, the bridge window and the page |
 | `box_link.py` | bridge's control-box link: finds the box, owns the serial port, shares it between clients (pyserial) |
 | `leo_client.py` | Python client for the bridge API |

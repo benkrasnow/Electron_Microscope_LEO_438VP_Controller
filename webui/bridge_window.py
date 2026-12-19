@@ -22,124 +22,7 @@ OK, WARN, BAD, OFF = "#3fb950", "#d29922", "#f85149", "#59636e"
 CREATE_NO_WINDOW = 0x08000000
 
 
-def port_listening(port):
-    """True if something listens on 127.0.0.1:port. Binds instead of connecting, because a
-    connection to the OBI applet would drop the client it is serving."""
-    s = socket.socket()
-    try:
-        s.bind(("127.0.0.1", port))
-        return False
-    except OSError:
-        return True
-    finally:
-        s.close()
-
-
-class ObiProcess:
-    """The OBI applet server (python -m obi.launch, as `pdm server`) started from the window.
-
-    Its output goes to logs/obi.log and its process id to logs/obi.pid, so it keeps running
-    when the bridge restarts and the new bridge takes it over (Stop OBI, its log lines)."""
-
-    def __init__(self, obi_dir, log):
-        self.dir, self.log = obi_dir, log
-        self.logdir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "logs")
-        self.pidfile = os.path.join(self.logdir, "obi.pid")
-        self.logfile = os.path.join(self.logdir, "obi.log")
-        self.proc = None
-        self.pid = None
-        self.alive_t = 0
-        self.alive = False
-        try:
-            pid = int(open(self.pidfile).read().strip())
-            if pid_alive(pid):
-                self.pid, self.alive, self.alive_t = pid, True, time.time()
-                self.log(f"OBI: took over the applet server started earlier (pid {pid})")
-                self._tail(from_end=True)
-        except (OSError, ValueError):
-            pass
-
-    def python(self):
-        if not self.dir:
-            return None
-        p = os.path.join(self.dir, ".venv", "Scripts", "python.exe")
-        return p if os.path.exists(p) else None
-
-    def running(self):
-        if self.proc is not None:
-            return self.proc.poll() is None
-        if self.pid is None:
-            return False
-        if time.time() - self.alive_t > 2:
-            self.alive_t, self.alive = time.time(), pid_alive(self.pid)
-            if not self.alive:
-                self.pid = None
-        return self.alive
-
-    def start(self):
-        py = self.python()
-        if py is None:
-            self.log(f"OBI: no .venv\\Scripts\\python.exe in {self.dir or '(no --obi-dir)'}")
-            return
-        os.makedirs(self.logdir, exist_ok=True)
-        self.log(f"OBI: starting the applet server in {self.dir} (output in logs/obi.log)")
-        out = open(self.logfile, "wb")
-        self.proc = subprocess.Popen([py, "-u", "-m", "obi.launch"], cwd=self.dir, stdout=out,
-                                     stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
-                                     creationflags=CREATE_NO_WINDOW if os.name == "nt" else 0)
-        out.close()
-        self.pid = self.proc.pid
-        with open(self.pidfile, "w") as f:
-            f.write(str(self.pid))
-        self._tail(from_end=False)
-
-    def _tail(self, from_end):
-        def run(pid):
-            pos = None
-            while self.pid == pid:
-                try:
-                    with open(self.logfile, "rb") as f:
-                        if pos is None:
-                            f.seek(0, 2 if from_end else 0)
-                        else:
-                            f.seek(pos)
-                        data = f.read()
-                        pos = f.tell()
-                except OSError:
-                    data = b""
-                for line in data.decode("utf-8", "replace").splitlines():
-                    line = line.rstrip()
-                    if line and "recv waits" not in line and not line.startswith("T:"):
-                        self.log(f"OBI: {line}")
-                time.sleep(0.5)
-        threading.Thread(target=run, args=(self.pid,), daemon=True).start()
-
-    def stop(self):
-        if self.running():
-            self.log(f"OBI: stopping the applet server (pid {self.pid})")
-            if os.name == "nt":
-                subprocess.run(["taskkill", "/T", "/F", "/PID", str(self.pid)], capture_output=True,
-                               creationflags=CREATE_NO_WINDOW)
-            else:
-                os.kill(self.pid, 15)
-        self.proc, self.pid = None, None
-        try:
-            os.remove(self.pidfile)
-        except OSError:
-            pass
-
-
-def pid_alive(pid):
-    if os.name != "nt":
-        try:
-            os.kill(pid, 0)
-            return True
-        except OSError:
-            return False
-    r = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH", "/FO", "CSV"], capture_output=True,
-                       text=True, creationflags=CREATE_NO_WINDOW)
-    # Only a Python process counts: a pid left in obi.pid may since belong to another program.
-    return f'"{pid}"' in r.stdout and "python" in r.stdout.lower()
+from obi_service import port_listening  # noqa: E402  (bind test, never a connection)
 
 
 class StatusWindow:
@@ -149,7 +32,7 @@ class StatusWindow:
         self.on_exit, self.on_restart = on_exit, on_restart
         self.lines = collections.deque(maxlen=400)
         self.new_lines = collections.deque()
-        self.obi = ObiProcess(args.obi_dir, getattr(args, "log", None) or self.add_log)   # also into bridge.log
+        self.obi = args.obi                  # obi_service.ObiService (None for a remote OBI)
         self.t0 = time.time()
         self.obi_listen = False
         self.obi_checked = 0
@@ -277,14 +160,19 @@ class StatusWindow:
             self.obi_listen = port_listening(a.obi_port) if a.obi_host in ("localhost", "127.0.0.1") else None
         owner = a.obi_owner()
         used = "in use by a job" if owner == "job" else "in use by a page" if owner is not None else "idle"
-        mine = self.obi.running()
+        mine = self.obi is not None and self.obi.running()
+        extra = self.obi.status_text() if self.obi is not None else ""
+        extra = f"\n{extra}" if extra else ""
         if self.obi_listen is None:
             self.set_row("obi", OFF, f"{a.obi_host}:{a.obi_port} (remote, not checked) - {used}")
         elif self.obi_listen:
-            self.set_row("obi", OK, f"listening on :{a.obi_port} - {used}" + ("" if mine else " (started elsewhere)"))
+            self.set_row("obi", WARN if extra else OK, f"listening on :{a.obi_port} - {used}"
+                         + ("" if mine else " (started elsewhere)") + extra)
         else:
-            self.set_row("obi", WARN if mine else BAD, "starting..." if mine else f"not running (nothing on :{a.obi_port})")
-        can_start = self.obi.python() is not None
+            busy = self.obi is not None and self.obi.state in ("starting", "restarting")
+            self.set_row("obi", WARN if busy else BAD, (self.obi.state + "..." if busy else
+                         f"not running (nothing on :{a.obi_port})") + extra)
+        can_start = self.obi is not None and self.obi.python() is not None
         self.b_obi.configure(text="Stop OBI" if mine else "Start OBI",
                              state="normal" if mine or (can_start and not self.obi_listen) else "disabled")
 
@@ -324,10 +212,14 @@ class StatusWindow:
             self.call(box.connect)
 
     def toggle_obi(self):
+        if self.obi is None:
+            return
         if self.obi.running():
             self.obi.stop()
         else:
-            self.obi.start()
+            self.obi.gave_up = False
+            self.obi.restarts.clear()
+            self.obi.start(why="Start OBI pressed")
         self.obi_checked = 0
 
     def _job_running(self):
@@ -339,7 +231,7 @@ class StatusWindow:
               "the microscope keeps running."
         if self._job_running():
             msg = f"A job ({self.args.job.name}) is running and will be aborted.\n\n" + msg
-        if self.obi.running() and what == "Stop":
+        if self.obi is not None and self.obi.running() and what == "Stop":
             msg += "\n\nThe OBI applet server started from this window stops too."
         return messagebox.askokcancel(f"{what} the bridge?", msg, icon="warning" if self._job_running() else "question",
                                       parent=self.root)
@@ -347,7 +239,8 @@ class StatusWindow:
     def close(self):
         if not self._confirm_end("Stop"):
             return
-        self.obi.stop()
+        if self.obi is not None:
+            self.obi.stop()
         self.on_exit()
         self.root.after(100, self.root.destroy)
 

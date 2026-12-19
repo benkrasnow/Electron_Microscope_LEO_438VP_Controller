@@ -256,7 +256,12 @@ async def job_api(path, method, body, args, writer, reply_json):
                 raise JobError("control box not connected")
             def notify(info):
                 asyncio.ensure_future(args.box.broadcast(json.dumps(info)))
-            j = Job(spec(), args.box, args.obi_host, args.obi_port, args.log, obi_take, obi_give_back, notify)
+            recover = None
+            if args.obi is not None:
+                async def recover(reason, wedged, stop):
+                    return await asyncio.to_thread(args.obi.recover, reason, wedged, stop)
+            j = Job(spec(), args.box, args.obi_host, args.obi_port, args.log, obi_take, obi_give_back, notify,
+                    obi_recover=recover)
             summary = j.check()
             args.job = j
             asyncio.ensure_future(j.run())
@@ -440,6 +445,9 @@ def parse_args():
     ap.add_argument("--obi-dir", default=DEFAULT_OBI_DIR if os.path.isdir(DEFAULT_OBI_DIR) else None,
                     help=f"OBI software folder with its .venv, for Start OBI (default {DEFAULT_OBI_DIR})")
     ap.add_argument("--no-window", action="store_true", help="no status window (console only)")
+    ap.add_argument("--obi-stock", action="store_true",
+                    help="start OBI without the Glasgow dropped-client fix (to reproduce event 2)")
+    ap.add_argument("--obi-trace", action="store_true", help="write OBI's TRACE lines to logs/obi.log (large)")
     return ap.parse_args()
 
 
@@ -552,7 +560,31 @@ def main():
     global LOG
     LOG = log
 
+    def obi_context():
+        j = args.job
+        o = obi_owner
+        c = {"obi_owner": "job / image" if o == "job" else "page" if o is not None else "nobody",
+             "bridge_pid": os.getpid()}
+        if j is not None and j.state in ("running", "paused"):
+            c.update(job=j.name, job_step=j.step_text, job_captures=j.captures, job_out=j.out)
+        return c
+    args.obi = None
+    if args.obi_host in ("localhost", "127.0.0.1", "::1"):
+        from obi_service import ObiService
+        args.obi = ObiService(args.obi_dir, args.obi_port, log, auto=args.start_obi, stock=args.obi_stock,
+                              trace=args.obi_trace, context=obi_context)
+
+    def start_obi():
+        if args.obi is None or not args.start_obi:
+            return
+        if args.obi.listening():
+            log(f"OBI: already running on :{args.obi_port}"
+                + ("" if args.obi.running() else " (started elsewhere: the watchdog restarts it if it goes away)"))
+        else:
+            args.obi.start(why="--start-obi")
+
     if args.no_window or StatusWindow is None:
+        start_obi()
         started = asyncio.Event()
         try:
             asyncio.run(serve(args, started))
@@ -600,10 +632,7 @@ def main():
         from tkinter import messagebox
         messagebox.showerror("LEO 438VP bridge", f"Cannot start the bridge: {args.error}.", parent=win.root)
         return
-    if args.start_obi and win.obi.python() and not port_free(args.obi_port):
-        log(f"OBI: already running on :{args.obi_port}")
-    elif args.start_obi:
-        win.obi.start()
+    start_obi()
     try:
         win.run()
     except KeyboardInterrupt:
