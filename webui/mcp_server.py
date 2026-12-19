@@ -237,7 +237,7 @@ async def autofocus(mode: str = "fine", region: list[float] | None = None, settl
     and log. mode "fine" (default): short sweep around the present WD, for touch-ups after small
     moves (it widens to a full search if needed); "full": wide search first. region [x0, y0, x1, y1]
     (fractions of the field) picks the window; default the centre quarter. It needs the beam on and
-    detail in the window. On failure WD is restored (state "failed", with the reason)."""
+    detail in the window to succeed (it does not check the beam). On failure WD is restored (state "failed", with the reason)."""
     st = await call(leo.autofocus, "focus", True, timeout_s, mode=mode, region=region, settle_ms=settle_ms,
                     budget_ms=budget_ms)
     return _focus_reply(st)

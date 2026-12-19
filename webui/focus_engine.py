@@ -179,10 +179,6 @@ class FocusRun:
         """One window frame (float array), after the lens has settled."""
         while True:
             self._check()
-            if self.frames % 8 == 0:
-                beam = (self.status().get("eht") or {}).get("beam")
-                if beam != "on" and not self.spec.get("no_beam_ok"):
-                    raise FocusError(f"the beam is {beam or 'unknown'} (needs to be on)")
             t_start = time.time()
             data = await self.obi.frame(self.w, self.h, 16, self.dc, timeout=5 + self.budget_ms / 100,
                                         unit_ns=self.unit, region=self.region)

@@ -147,7 +147,7 @@ If the window has too little fine detail, or the calibration or the steps do not
 
 Use it once per imaging condition (kV, aperture, probe current, a large WD change). After that, autofocus alone handles specimen-height changes.
 
-Any failure or Stop puts WD and the stigmators back as they were. A running focus wobble is switched off during the run and back on afterwards. Autofocus refuses to run without the beam on. The focus wobble stays as it is, for manual stigmation and aperture alignment: it runs free on the box, not in step with OBI's frames, so the engine steps the focus itself instead.
+Any failure or Stop puts WD and the stigmators back as they were. A running focus wobble is switched off during the run and back on afterwards. The beam state is not checked: without a beam (or with only noise) the run simply fails, with no focus peak found. The focus wobble stays as it is, for manual stigmation and aperture alignment: it runs free on the box, not in step with OBI's frames, so the engine steps the focus itself instead.
 
 On the simulator, `tools/af_bench.py` runs trials with random hidden focus and stigmators. Results: autofocus within 0.1–0.3 DOF from 2–90 DOF away; auto-stig to within about 30 counts of the true centre from up to 400 counts off, in 10–25 s.
 
