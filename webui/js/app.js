@@ -151,7 +151,7 @@ function render() {
   chip($("chipBeam"), eht.beam === "on" ? "ok" : eht.beam === "off" ? null : "warn");
   const inVp = vp.link && vp.st >= 7 && vp.st <= 11;
   $("chipModeTxt").textContent = !vp.link ? "VP ?" : inVp ? `VP ${Math.round(vp.pa)} Pa` : "High vacuum";
-  $("activity").textContent = sys.act || eht.act || "";
+  $("activity").textContent = $("activity").dataset.job || sys.act || eht.act || "";
 
   // Vacuum card
   stateClass($("vacState"), !vac.link ? "bad" : inVp ? "warn" : "", !vac.link ? "No link" : inVp ? "VP mode" : vac.st === "NSP" ? "At air" : "HV mode");
@@ -893,6 +893,94 @@ function selectTab(t) {
   if (t === "status") $("statusJson").textContent = st ? JSON.stringify(st, null, 2) : "Not connected";
 }
 for (const b of $("devTabs").children) b.onclick = () => selectTab(b.dataset.tab);
+
+// ---------------------------------------------------------------- jobs (run by the bridge)
+const JOB_EXAMPLE = {
+  name: "test_series",
+  vars: { dx: 0.010 },
+  steps: [
+    { log: "three 512x512 frames, 1 us" },
+    { repeat: 3, var: "i", steps: [
+      { capture: { size: "512x512", dwell_us: 1, name: "frame_{n:04d}" } },
+      { wait: 1 },
+    ] },
+  ],
+};
+const FLY_EXAMPLE = {
+  name: "x_flythrough",
+  vars: { x0: 50.0, step_mm: 0.010 },
+  steps: [
+    { wait_for: "beam_on", timeout: 10 },
+    { repeat: 100, var: "i", steps: [
+      { cmd: "stage goto {x0 + i*step_mm:.4f} - - - -" },
+      { wait_for: "stage_idle", timeout: 60 },
+      { wait: 2 },
+      { capture: { size: "2048x2048", dwell_us: 32 } },
+    ] },
+  ],
+};
+$("jobText").value = localStorage.getItem("leo.job") || JSON.stringify(JOB_EXAMPLE, null, 2);
+$("jobText").addEventListener("input", () => localStorage.setItem("leo.job", $("jobText").value));
+let exampleFly = false;
+$("btnJobExample").onclick = () => {
+  exampleFly = !exampleFly;
+  $("jobText").value = JSON.stringify(exampleFly ? FLY_EXAMPLE : JOB_EXAMPLE, null, 2);
+  localStorage.setItem("leo.job", $("jobText").value);
+};
+async function jobPost(path, body) {
+  const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: body || "" });
+  return r.json();
+}
+function jobSpecText() {
+  try { JSON.parse($("jobText").value); } catch (e) { toast(`Job is not valid JSON: ${e.message}`); return null; }
+  return $("jobText").value;
+}
+function showCheck(r) {
+  $("jobCheck").textContent = r.ok === false ? `✗ ${r.err}` :
+    `✓ ${r.captures} captures, ${r.commands} commands, about ${r.est}, ${r.gb} GB. Commands used: ${r.commands_used.join(", ") || "none"}.`;
+}
+$("btnJobCheck").onclick = async () => { const t = jobSpecText(); if (t) showCheck(await jobPost("/api/job/check", t).catch((e) => ({ ok: false, err: e.message }))); };
+$("btnJobRun").onclick = async () => {
+  const t = jobSpecText(); if (!t) return;
+  const c = await jobPost("/api/job/check", t).catch((e) => ({ ok: false, err: e.message }));
+  showCheck(c);
+  if (c.ok === false) return;
+  if (!(await confirmDlg(`Run job "${c.name}"?`, `${c.captures} captures, about ${c.est}, ${c.gb} GB. It runs in the bridge until it ends or you abort it; the live view pauses meanwhile.`, "Run"))) return;
+  const r = await jobPost("/api/job/start", t).catch((e) => ({ ok: false, err: e.message }));
+  if (r.ok === false) toast(r.err);
+};
+$("btnJobPause").onclick = async () => {
+  const r = await jobPost(job && job.state === "paused" ? "/api/job/resume" : "/api/job/pause"); if (r.ok === false) toast(r.err);
+};
+$("btnJobAbort").onclick = async () => {
+  if (!(await confirmDlg("Abort the job?", "The current capture stops at once; the frames so far stay saved.", "Abort"))) return;
+  const r = await jobPost("/api/job/abort"); if (r.ok === false) toast(r.err);
+};
+let job = null, jobPreviewN = -1;
+function showJob(j) {
+  job = j;
+  const active = j.state === "running" || j.state === "paused";
+  $("jobName").textContent = j.name || "–";
+  $("jobState").textContent = j.state === "none" ? "no job yet" : j.state + (j.error ? `: ${j.error}` : "");
+  $("jobFrames").textContent = j.total ? `${j.captures} / ${j.total}` : "–";
+  $("jobTime").textContent = j.elapsed_s !== undefined ? `${fmtDur(j.elapsed_s)} elapsed${j.left_s != null ? `, ${fmtDur(j.left_s)} left` : ""}` : "–";
+  $("jobStep").textContent = active ? j.step || "–" : "–";
+  $("jobOut").textContent = j.out || "–";
+  $("jobBar").style.width = j.total ? `${(100 * j.captures) / j.total}%` : "0";
+  $("btnJobPause").textContent = j.state === "paused" ? "Resume" : "Pause";
+  $("btnJobPause").disabled = $("btnJobAbort").disabled = !active;
+  $("btnJobRun").disabled = active;
+  $("jobLog").textContent = (j.log || []).join("\n");
+  if (j.captures > 0 && j.captures !== jobPreviewN) {
+    jobPreviewN = j.captures;
+    $("jobPreview").src = `/api/job/preview.png?n=${j.captures}`; $("jobPreview").hidden = false;
+  }
+  $("activity").dataset.job = active ? `Job ${j.name}: ${j.captures}/${j.total}${j.left_s != null ? `, ${fmtDur(j.left_s)} left` : ""}${j.state === "paused" ? " (paused)" : ""}` : "";
+  if (active || $("activity").dataset.jobWas) $("activity").textContent = $("activity").dataset.job;
+  $("activity").dataset.jobWas = active ? "1" : "";
+}
+box.addEventListener("other", (e) => { if (e.detail.t === "job") showJob(e.detail); });
+fetch("/api/job").then((r) => r.json()).then(showJob).catch(() => {});
 
 // Settings table
 let settings = [];

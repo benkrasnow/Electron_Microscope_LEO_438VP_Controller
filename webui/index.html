@@ -302,6 +302,7 @@
       <button data-tab="traffic">Link traffic</button>
       <button data-tab="console">Console</button>
       <button data-tab="obi">OBI / imaging</button>
+      <button data-tab="jobs">Jobs</button>
       <button data-tab="status">Status JSON</button>
     </nav>
     <button class="ghost" id="btnDevClose">Hide</button>
@@ -377,6 +378,36 @@
         <label class="check"><input type="checkbox" id="pExtCtrl"> Send OBI ExternalCtrl on connect</label>
         <label class="check"><input type="checkbox" id="pDemo"> Demo image source (no OBI)</label>
         <label class="check"><input type="checkbox" id="pScanExt" checked> Put the EO board in external scan when Live starts</label>
+      </div>
+    </div>
+  </div>
+
+  <div class="tab" data-tab="jobs" hidden>
+    <p class="note">A job runs in the bridge, unattended: box commands, waits and captures (format in <code>webui/job_runner.py</code> and the README). It keeps running if this page closes. While it runs it holds OBI, so the live view pauses.</p>
+    <div class="jobgrid">
+      <div>
+        <textarea id="jobText" class="jobtext mono" spellcheck="false"></textarea>
+        <div class="toolbar">
+          <button class="ghost" id="btnJobCheck">Check</button>
+          <button class="action" id="btnJobRun">Run</button>
+          <button class="ghost" id="btnJobPause">Pause</button>
+          <button class="ghost warn" id="btnJobAbort">Abort</button>
+          <button class="ghost" id="btnJobExample">Example</button>
+        </div>
+        <div class="note" id="jobCheck"></div>
+      </div>
+      <div>
+        <dl class="kv">
+          <dt>Job</dt><dd id="jobName">–</dd>
+          <dt>State</dt><dd id="jobState">–</dd>
+          <dt>Frames</dt><dd id="jobFrames">–</dd>
+          <dt>Time</dt><dd id="jobTime">–</dd>
+          <dt>Step</dt><dd id="jobStep" class="mono">–</dd>
+          <dt>Output</dt><dd id="jobOut" class="mono">–</dd>
+        </dl>
+        <div class="jobbar"><div id="jobBar"></div></div>
+        <img id="jobPreview" class="jobpreview" alt="" hidden>
+        <div class="traffic joblog" id="jobLog"></div>
       </div>
     </div>
   </div>

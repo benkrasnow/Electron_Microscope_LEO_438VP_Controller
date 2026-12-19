@@ -11,7 +11,16 @@ firmware/PROTOCOL.md; every command goes through the box's own interlocks.
     leo.cmd("stage move 0.010 0")     # relative, mm
     leo.wait(lambda s: not s["stg"]["mv"], timeout=30)
 
+Jobs (run by the bridge itself, unattended; format in job_runner.py):
+
+    job = {"name": "series", "steps": [{"repeat": 10, "var": "i", "steps": [
+               {"cmd": "stage move 0.010 - - - -"}, {"wait_for": "stage_idle"}, {"wait": 2},
+               {"capture": {"size": "2048x2048", "dwell_us": 32}}]}]}
+    print(leo.check_job(job))         # captures, time and disk estimate; refusals as LeoError
+    leo.run_job(job); leo.job()       # progress; leo.abort_job()
+
 Command line:  python leo_client.py status | python leo_client.py "get btn.3"
+               python leo_client.py job | python leo_client.py run myjob.json | python leo_client.py abort
 """
 import json
 import sys
@@ -80,11 +89,46 @@ class Leo:
             time.sleep(poll)
 
 
+    # ------------------------------------------------------------ jobs
+    def _job_req(self, path, job=None):
+        r = self._req(path, b"" if job is None else (job if isinstance(job, str) else json.dumps(job)).encode())
+        if r.get("ok") is False:
+            raise LeoError(r.get("err", "refused"))
+        return r
+
+    def check_job(self, job):
+        """Dry run: {"captures", "est_s", "est", "gb", "commands_used", ...}; raises LeoError if the job is bad."""
+        return self._job_req("/api/job/check", job)
+
+    def run_job(self, job):
+        return self._job_req("/api/job/start", job)
+
+    def job(self):
+        """The current or last job: {"state": running|paused|done|aborted|failed|none, "captures", "total", ...}."""
+        return self._req("/api/job")
+
+    def abort_job(self):
+        return self._job_req("/api/job/abort")
+
+    def pause_job(self):
+        return self._job_req("/api/job/pause")
+
+    def resume_job(self):
+        return self._job_req("/api/job/resume")
+
+
 if __name__ == "__main__":
     leo = Leo()
     arg = " ".join(sys.argv[1:]) or "status"
+    words = sys.argv[1:]
     try:
-        out = leo.status() if arg == "status" else leo.box() if arg == "box" else leo.cmd(arg, check=False)
+        if arg in ("job", "abort", "pause", "resume"):
+            out = leo.job() if arg == "job" else getattr(leo, arg + "_job")()
+        elif len(words) == 2 and words[0] in ("run", "check"):
+            with open(words[1], encoding="utf-8") as f:
+                out = (leo.run_job if words[0] == "run" else leo.check_job)(f.read())
+        else:
+            out = leo.status() if arg == "status" else leo.box() if arg == "box" else leo.cmd(arg, check=False)
     except LeoError as e:
         sys.exit(str(e))
     print(json.dumps(out, indent=2))

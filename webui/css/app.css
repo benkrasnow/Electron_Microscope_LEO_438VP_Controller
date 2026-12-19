@@ -254,6 +254,14 @@ table.settings tr.group td { background: var(--panel); color: var(--accent); fon
 dl.kv { display: grid; grid-template-columns: 120px 1fr; gap: 6px 10px; margin: 0 0 12px; }
 dl.kv dt { color: var(--muted); }
 dl.kv dd { margin: 0; font-variant-numeric: tabular-nums; }
+.jobtext { width: 100%; min-height: 340px; background: #07090c; color: inherit; border: 1px solid var(--line); border-radius: 8px; padding: 10px; font-size: 12px; line-height: 1.4; resize: vertical; }
+.jobbar { height: 6px; background: var(--panel2); border-radius: 3px; overflow: hidden; margin: 8px 0; }
+.jobbar div { height: 100%; width: 0; background: var(--accent); transition: width .5s; }
+.jobpreview { display: block; max-width: 100%; max-height: 320px; margin: 8px 0; border: 1px solid var(--line); border-radius: 6px; image-rendering: auto; }
+.joblog { max-height: 180px; white-space: pre-wrap; }
+.jobgrid { display: grid; grid-template-columns: minmax(320px, 1fr) minmax(320px, 1fr); gap: 24px; }
+.jobgrid > div { min-width: 0; }
+.jobgrid dd { word-break: break-all; }
 pre.json { background: #07090c; border: 1px solid var(--line); border-radius: 8px; padding: 12px; font: 12px/1.4 var(--mono); max-height: 60vh; overflow: auto; }
 code { font-family: var(--mono); color: var(--accent); }
 

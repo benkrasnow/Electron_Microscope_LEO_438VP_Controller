@@ -32,6 +32,11 @@ This is the operator interface for the microscope. It runs in **Chrome or Edge**
 | `GET /api/status` | the latest status object (404 while the box is not connected) |
 | `GET /api/box` | bridge state: `box` = `connected` / `searching` / `down` / `off`, `port`, `sn` |
 | `POST /api/cmd` | body: one command line, or `{"cmd":"..."}`; returns the reply (`ok`, `err`, data) |
+| `POST /api/job/check` | body: a job (below). Dry run: captures, time and disk estimate, commands used; or `{"ok":false,"err":...}` |
+| `POST /api/job/start` | check, then run the job in the bridge (one at a time) |
+| `GET /api/job` | the current or last job: `state` (`running` / `paused` / `done` / `aborted` / `failed` / `none`), `captures` / `total`, `elapsed_s`, `left_s`, `step`, `out`, `error`, recent `log`. Also sent to every `/api` WebSocket as `{"t":"job",...}` about once a second |
+| `POST /api/job/pause` / `resume` / `abort` | pause after the current step; abort stops a capture within about a second (frames saved so far stay) |
+| `GET /api/job/preview.png` | the last captured frame, downscaled to ≤ 512 px with a 0.5–99.5 % stretch |
 
 `leo_client.py` wraps the HTTP part for Python (standard library only):
 ```python
@@ -40,7 +45,42 @@ leo = Leo()
 leo.cmd("mag 2000")                                     # raises LeoError with the interlock on a refusal
 leo.wait(lambda s: s["eht"]["beam"] == "on", timeout=60)
 ```
-Or from a shell: `python webui/leo_client.py status`, `python webui/leo_client.py "get btn.3"`. Image capture through the API comes with the job runner (the bridge will then acquire from OBI itself).
+Or from a shell: `python webui/leo_client.py status`, `python webui/leo_client.py "get btn.3"`, `python webui/leo_client.py run myjob.json`, `... job`, `... abort`.
+
+### Jobs
+
+A job is a JSON list of steps that the bridge runs on its own: it keeps going with the page closed, and the STOP button and every firmware interlock still apply. Example, an X fly-through:
+```json
+{"name": "x_flythrough",
+ "vars": {"x0": 50.0, "step_mm": 0.010},
+ "steps": [
+   {"wait_for": "beam_on", "timeout": 10},
+   {"repeat": 100, "var": "i", "steps": [
+     {"cmd": "stage goto {x0 + i*step_mm:.4f} - - - -"},
+     {"wait_for": "stage_idle", "timeout": 60},
+     {"wait": 2},
+     {"capture": {"size": "2048x2048", "dwell_us": 32}}
+   ]}
+ ]}
+```
+
+| Step | Does |
+|---|---|
+| `{"cmd": "..."}` | a control-box command (`firmware/PROTOCOL.md`). `{expr}` / `{expr:fmt}` insert values. A refusal stops the job, unless `"optional": true`. Not allowed: `raw`, `eo w`, `reboot`, `bootloader`, `default`, `save`, `tel`, `trace`, `list`, `time`, and `set` other than `op.*` |
+| `{"wait": s}` | pause |
+| `{"wait_for": "stage_idle" \| "beam_on" \| "idle" \| "vacuum_ready", "timeout": s}` | wait for the status (default timeout 120 s; failing it stops the job) |
+| `{"let": {"x": "x0 + 0.1"}}` | set variables |
+| `{"capture": {"size": "2048x1536", "dwell_us": 32, "bits": 16, "name": "frame_{n:04d}"}}` | full-field OBI frame, saved as a TIFF with the microscope state in its ImageDescription; `n` counts captures |
+| `{"repeat": N, "var": "i", "steps": [...]}` | loop (nested up to 8 deep) |
+| `{"log": "text {i}"}` | a line in the job log |
+
+Expressions: numbers, variables, `+ - * / // % **`, `sin cos tan sqrt abs min max round floor ceil radians degrees pi`. Top-level options: `out` (folder; default `~/Pictures/LEO_jobs/<date>_<name>`), `scan_ext` (default true: `scan ext` first), `dwell_unit_ns` (125), `hfw1_mm` (110, for the pixel size in the metadata).
+
+The output folder gets the frames, `job.json` (the job as run) and `frames.csv` (one row per frame: time, stage position, magnification, WD, kV, focus, stigmators, probe current). An animation from it: `ffmpeg -framerate 24 -i frame_%04d.tif -pix_fmt yuv420p -vf "scale=out_range=pc" fly.mp4` (for 16-bit frames with a narrow range, set the levels first, e.g. in ImageJ, *Image → Adjust → Brightness/Contrast*, then *Save As → Image Sequence*).
+
+While a job runs it holds OBI (the applet serves one client): the page's live view pauses with "OBI taken by a running job" and resumes when the job ends. Developer → **Jobs** has an editor (kept in the browser), Check, Run, Pause / Resume, Abort, progress, the last frame and the log; the top bar's activity line shows the progress too.
+
+For good series: approach the stage from the same side each time (backlash), wait for the stage to settle after a move (`wait` after `wait_for stage_idle`), and keep the brightness / contrast fixed during the series.
 
 ## Operator page
 
@@ -81,6 +121,7 @@ Open it with **Developer** in the top bar. Warnings and faults from the box also
 | Settings | All runtime settings of the control box. Filter, edit (sent at once, stored in flash a few seconds later), reset to default, save now |
 | Link traffic | Live trace of the EHT / stage-vacuum / VP links, events and USB commands, with filter, pause and save. Raw link commands (need `dbg.raw 1`; they bypass interlocks) |
 | Console | Any control-box protocol command, with history (↑ / ↓) |
+| Jobs | Job editor, Check / Run / Pause / Abort, progress, last frame and log (see Jobs above) |
 | OBI / imaging | Bridge and applet state, frame rate, data rate, resyncs; per-browser imaging parameters (dwell unit, live bit depth, HFW at 1×, wheel step sizes, centring direction); demo image source; OBI ExternalCtrl |
 | Status JSON | The raw status object from the box |
 
@@ -93,6 +134,7 @@ Page preferences are kept in the browser (`localStorage`). Machine settings live
 | `bridge.py` | SEM server: page files, `/api` (control box), `/obi` relay |
 | `box_link.py` | bridge's control-box link: finds the box, owns the serial port, shares it between clients (pyserial) |
 | `leo_client.py` | Python client for the bridge API |
+| `job_runner.py` | jobs: format and checking, the run engine, bridge-side OBI capture, TIFF / preview writing |
 | `index.html`, `css/app.css` | layout and styling |
 | `js/app.js` | page logic: status rendering, controls, imaging, developer tools |
 | (all scripts) | plain scripts, not ES modules, so the page also runs from `file://` |
@@ -108,11 +150,13 @@ Page preferences are kept in the browser (`localStorage`). Machine settings live
 - Unpaced throughput: **~75 fps of 1024×1024 16-bit (~150 MB/s)** through the bridge, worker and WebGL display. That is several times what the Glasgow's USB 2.0 link delivers, so neither the browser nor the bridge limits the frame rate.
 - Status rendering, using a status line from the real control box.
 - 2026-12-18: bridge `/api` with the real control box on COM3 (search by `hello`, `--box-serial`, status, commands, `list`, release / reconnect, page reconnecting to a restarted bridge, foreign Origin refused), `leo_client.py`, and imaging with the real OBI applet.
+- 2026-12-18: jobs with the real box and real OBI applet (no SEM, so the image is noise): 16- and 8-bit captures (TIFFs read back with Pillow, metadata, `frames.csv`, preview), capture time ≈ scan time, abort of a 34 s frame stopping at once with the next job clean, refused commands stopping the job (`optional` continuing), OBI taken from a live page and given back.
 
 ## Assumptions to check on the real OBI
 
 - **Dwell unit 125 ns per count:** from the OBI source docstring; adjustable in Developer → OBI.
-- **Sync markers in 8-bit mode:** assumed to be 4 bytes (`FF FF` + 16-bit cookie), as in 16-bit mode. If 8-bit live view shows resyncs, switch live to 16-bit in Developer → OBI.
+- **Sync markers in 8-bit mode:** 4 bytes (`FF FF` + 16-bit cookie), as in 16-bit mode: confirmed with the real applet by the job runner's 8-bit captures (2026-12-18).
+- **Abort:** OBI runs its commands in order and Abort only ends the raster region that is executing, so it cannot overtake Run commands already queued. The job runner therefore sends each frame in ~0.25 s slices, ~1 s ahead. (The page's live view sends whole small frames, which finish quickly anyway.)
 - **Field mapping:** the frame is centred in the 14-bit DAC field with square pixels.
 - **HFW at 1×:** set to 110 mm (from the original software). Calibrate it against a grid and update "HFW at 1×", because the OBI's external-scan amplitude may differ from the internal one.
 - **Double-click centring direction:** depends on how the stage axes map to the image; flip it with the sign settings.
