@@ -18,6 +18,6 @@ $s.TargetPath = $Python
 $s.Arguments = "`"$(Join-Path $webui 'bridge.py')`" --open --start-obi"
 $s.WorkingDirectory = $webui
 $s.Description = "LEO 438VP SEM: bridge (control box, OBI, jobs) and the web page"
-$s.IconLocation = "$env:SystemRoot\System32\imageres.dll,109"
+$s.IconLocation = "$(Join-Path $webui 'icons\leo438vp.ico'),0"     # drawn by tools/make_icon.py
 $s.Save()
 "Made $lnk"

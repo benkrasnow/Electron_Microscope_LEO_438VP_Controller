@@ -12,6 +12,8 @@ This is the operator interface for the microscope. It runs in **Chrome or Edge**
 
 **Usual way: the desktop shortcut "LEO 438VP"** (made by `powershell -ExecutionPolicy Bypass -File webui\tools\make_shortcut.ps1`). It starts the bridge without a console, starts the OBI applet server if it is not already running, and opens the page. If the bridge is already running it only brings its window forward and opens the page, so it is always safe to double-click.
 
+If OBI dies with a USB error, add it to [notes/OBI_USB_ERRORS.md](../notes/OBI_USB_ERRORS.md): `webui/logs/bridge.log` (timestamped, with every OBI hand-over) and `webui/logs/obi.log` hold what is needed.
+
 **The status window.** The bridge always opens a small window, however it was started (shortcut, console, a script, Claude), so a running bridge is always on the desktop / taskbar as "LEO 438VP bridge - :8438". It shows:
 
 | Row | Shows |
@@ -103,8 +105,8 @@ For good series: approach the stage from the same side each time (backlash), wai
 `mcp_server.py` lets Claude (or another MCP client) run the microscope in plain language: "take a 2048 px image at 32 µs", "focus on the particle in the upper left", "make a 100-frame fly-through along X in 10 µm steps". It is a client of the bridge (which must be running) and talks to it over HTTP with `leo_client.py`, so every command goes through the bridge and the box's interlocks, alongside the open page.
 
 Setup: `pip install mcp` (version 2), then register it:
-- **Claude Code** (also the Code tab of the desktop app): sessions opened in this repository pick it up from `.mcp.json` (Claude Code asks once before starting it). For every folder: `claude mcp add --scope user leo-sem -- python "<repo>\webui\mcp_server.py"`.
-- **Claude desktop app, chat**: in `%APPDATA%\Claude\claude_desktop_config.json` add `"mcpServers": {"leo-sem": {"command": "C:\\Python310\\python.exe", "args": ["<repo>\\webui\\mcp_server.py"]}}`, then restart the app.
+- **Claude Code** (also the Code tab of the desktop app): sessions opened in this repository pick it up from `.mcp.json` (Claude Code asks once before starting it). For every folder: `claude mcp add --scope user leo-sem -- python "<repo>\webui\mcp_server.py"` (done on DESKTOP-5L6IUON; the desktop app's own copy of the CLI is under `%APPDATA%\Claude\claude-code\<version>\...\claude.exe`).
+- **Claude desktop app, chat**: in `%APPDATA%\Claude\claude_desktop_config.json` add `"mcpServers": {"leo-sem": {"command": "C:\\Python310\\python.exe", "args": ["<repo>\\webui\\mcp_server.py"]}}`, then restart the app (done on DESKTOP-5L6IUON).
 
 | Tool | Does |
 |---|---|
@@ -180,6 +182,7 @@ Page preferences are kept in the browser (`localStorage`). Machine settings live
 | `bridge.py` | SEM server: page files, `/api` (control box), `/obi` relay, jobs; single instance |
 | `bridge_window.py` | the bridge's status window (tkinter) and the OBI applet server it can start |
 | `tools/make_shortcut.ps1` | makes the desktop shortcut "LEO 438VP" |
+| `tools/make_icon.py`, `icons/` | draws the LEO 438VP icon (a stylized SEM column) used by the shortcut, the bridge window and the page |
 | `box_link.py` | bridge's control-box link: finds the box, owns the serial port, shares it between clients (pyserial) |
 | `leo_client.py` | Python client for the bridge API |
 | `mcp_server.py` | MCP server: tools for status, images, optics, stage, autofocus, commands with safety tiers, jobs |
@@ -200,7 +203,7 @@ Page preferences are kept in the browser (`localStorage`). Machine settings live
 - Status rendering, using a status line from the real control box.
 - 2026-12-18: bridge `/api` with the real control box on COM3 (search by `hello`, `--box-serial`, status, commands, `list`, release / reconnect, page reconnecting to a restarted bridge, foreign Origin refused), `leo_client.py`, and imaging with the real OBI applet.
 - 2026-12-18: jobs with the real box and real OBI applet (no SEM, so the image is noise): 16- and 8-bit captures (TIFFs read back with Pillow, metadata, `frames.csv`, preview), capture time ≈ scan time, abort of a 34 s frame stopping at once with the next job clean, refused commands stopping the job (`optional` continuing), OBI taken from a live page and given back.
-- 2026-12-18: MCP server through an MCP client (stdio) with the real box and OBI applet: every tool, refusals with their reasons (raw, `set dbg.*`, `pump` / `beam on` / a job with `vent` without confirm), region images, autofocus sweep, job start and status with its preview while the page's live view gave OBI up and took it back. Found and fixed on the way: `localhost` costing 2 s per request on Windows (the bridge now listens on ::1 too), a restart from the console-less bridge leaving a window without a server. One `LIBUSB_ERROR_IO` from the Glasgow ended the OBI applet once (not reproduced in the next ~30 images).
+- 2026-12-18: MCP server through an MCP client (stdio) with the real box and OBI applet: every tool, refusals with their reasons (raw, `set dbg.*`, `pump` / `beam on` / a job with `vent` without confirm), region images, autofocus sweep, job start and status with its preview while the page's live view gave OBI up and took it back. Found and fixed on the way: `localhost` costing 2 s per request on Windows (the bridge now listens on ::1 too), a restart from the console-less bridge leaving a window without a server. One `LIBUSB_ERROR_IO` from the Glasgow ended the OBI applet once (not reproduced in the next ~30 images): recorded, with leads and a test plan, in [notes/OBI_USB_ERRORS.md](../notes/OBI_USB_ERRORS.md), where every such error is to be logged.
 - 2026-12-18: status window: started from a console, from a background shell and from the shortcut (pythonw); second start brings it forward; Start OBI, Restart with the new bridge taking over the OBI server it started (stand-in OBI on a spare port); OBI shown as listening without connecting to it.
 
 ## Assumptions to check on the real OBI

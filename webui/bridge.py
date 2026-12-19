@@ -120,12 +120,14 @@ def _unmask(data, mask):
 # open they would knock each other off every few seconds, so only one page holds OBI.
 # A running job takes OBI from the page (obi_owner = "job") and gives it back when it ends.
 obi_owner = None
-obi_kick = None          # closes the page's OBI connection: obi_kick(reason)
+obi_kick = None
+LOG = print              # main() replaces it with the bridge log (console / window / logs/bridge.log)          # closes the page's OBI connection: obi_kick(reason)
 
 
 async def obi_take():
     """For a job: take OBI from a page that holds it (its live view pauses)."""
     global obi_owner
+    LOG("OBI: taken for a job / image" + (" (from a page)" if obi_owner not in (None, "job") else ""))
     if obi_owner is not None and obi_owner != "job" and obi_kick:
         obi_kick("OBI taken by a job or script image: live view resumes when it is done")
         for _ in range(40):
@@ -139,6 +141,7 @@ def obi_give_back():
     global obi_owner
     if obi_owner == "job":
         obi_owner = None
+        LOG("OBI: job / image done, free for a page")
 
 
 async def obi_session(ws, host, port):
@@ -173,6 +176,7 @@ async def obi_session(ws, host, port):
             obi_owner = ws
             obi_kick = kick
             await status("connected", f"{host}:{port}")
+            LOG(f"OBI: page connected to the applet {host}:{port}")
             asyncio.ensure_future(pump_tcp(r))
         except Exception as e:  # noqa: BLE001 - report any connection failure to the page
             tcp = None
@@ -205,6 +209,7 @@ async def obi_session(ws, host, port):
         if obi_owner is ws:
             obi_owner = None
             obi_kick = None
+            LOG("OBI: page link closed" + (f" ({kicked})" if kicked else ""))
 
     try:
         await connect()
@@ -286,6 +291,8 @@ async def job_api(path, method, body, args, writer, reply_json):
         else:
             reply_json("404 Not Found", {"err": "unknown job API path"})
     except JobError as e:
+        if path == "/api/image":
+            args.log(f"image failed: {e}")
         reply_json("400 Bad Request", {"ok": False, "err": str(e)})
 
 
@@ -534,13 +541,16 @@ def main():
     def log(msg):
         try:
             if sys.stdout is not None:
-                print(msg)
+                t = time.time()
+                print(f"{time.strftime('%H:%M:%S', time.localtime(t))}.{int(t * 1000) % 1000:03d} {msg}")
                 sys.stdout.flush()
         except (OSError, ValueError):       # no usable console: never let logging stop the bridge
             pass
         if win is not None:
             win.add_log(msg)
     args.log = log
+    global LOG
+    LOG = log
 
     if args.no_window or StatusWindow is None:
         started = asyncio.Event()

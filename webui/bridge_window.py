@@ -149,7 +149,7 @@ class StatusWindow:
         self.on_exit, self.on_restart = on_exit, on_restart
         self.lines = collections.deque(maxlen=400)
         self.new_lines = collections.deque()
-        self.obi = ObiProcess(args.obi_dir, self.add_log)
+        self.obi = ObiProcess(args.obi_dir, getattr(args, "log", None) or self.add_log)   # also into bridge.log
         self.t0 = time.time()
         self.obi_listen = False
         self.obi_checked = 0
@@ -161,6 +161,12 @@ class StatusWindow:
         r.geometry("560x470")
         r.minsize(460, 360)
         r.protocol("WM_DELETE_WINDOW", self.close)
+        ico = os.path.join(os.path.dirname(os.path.abspath(__file__)), "icons", "leo438vp.ico")
+        if os.path.exists(ico):
+            try:
+                r.iconbitmap(default=ico)
+            except tk.TclError:
+                pass
         st = ttk.Style(r)
         st.theme_use("clam")
         st.configure("TButton", background=PANEL, foreground=FG, bordercolor="#2b3440", padding=(10, 4))
