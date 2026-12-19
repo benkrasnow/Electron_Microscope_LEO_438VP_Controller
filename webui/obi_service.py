@@ -184,7 +184,9 @@ class ObiService:
                  f"{'s' if self.crashes != 1 else ''} this session (logs/obi_crashes.csv)"
         return s
 
-    def start(self, reload=False, why=""):
+    def start(self, reload=True, why=""):
+        # Always reload the bitstream: Glasgow skips it when the ID matches, and gateware left
+        # wedged by an earlier run (accepts commands, sends no data) survives a plain restart.
         with self.lock:
             py = self.python()
             if py is None:
