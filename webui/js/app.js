@@ -1008,7 +1008,11 @@ async function startAF(kind) {
                  settle_ms: +prefs.afSettle, budget_ms: +prefs.afBudget };
   try {
     const r = await fetch("/api/focus/start", { method: "POST", body: JSON.stringify(spec) }).then((x) => x.json());
-    if (r.ok === false) { toast(r.err); return; }
+    if (r.ok !== true || r.t !== "af") {
+      toast(r.err === "unknown API path" ? "autofocus: this bridge is older than the page; press Restart in the bridge window"
+                                         : `autofocus: ${r.err || "refused"}`);
+      return;
+    }
     showAF(r);
   } catch (e) { toast(`autofocus: ${e.message}`); }
 }
@@ -1059,6 +1063,7 @@ function drawAfCurve(a) {
   g.fillText(`${x0.toFixed(4)}`, 4, H - 2); g.textAlign = "right"; g.fillText(`${x1.toFixed(4)} mm`, W - 4, H - 2);
 }
 function showAF(a) {
+  if (!a || a.t !== "af") return;
   af = a;
   const run = afActive(), isStig = a.kind === "stig";
   $("btnAF").textContent = run && !isStig ? "■ Stop" : "Autofocus";
@@ -1070,7 +1075,7 @@ function showAF(a) {
   $("afTitle").textContent = isStig ? "Auto stig" : `Autofocus (${a.mode === "full" ? "full search" : "touch-up"})`;
   const sc = a.scan || {};
   $("afState").textContent = run ? `${sc.w}×${sc.h} · ${fmtDwell(sc.dwell_ns || 0)} · ${a.fps ? a.fps + " fps" : "…"}` : a.state;
-  $("afPhase").textContent = run ? a.phase || "starting" : a.state === "done" ? "done" : a.state === "aborted" ? "stopped: WD and stigmators restored" : `failed: ${a.error}`;
+  $("afPhase").textContent = run ? a.phase || "starting" : a.state === "done" ? "done" : a.state === "aborted" ? "stopped: WD and stigmators restored" : `failed: ${a.error || "unknown error (see the bridge log)"}`;
   const r = a.result || {}, lines = [];
   if (a.wd != null) lines.push(`WD ${(+a.wd).toFixed(4)} mm · stig ${a.stig[0]} ${a.stig[1]} · ${a.frames} frames · ${a.elapsed_s} s`);
   if (r.wd_mm != null && !isStig) lines.push(`focus moved ${r.moved_um} µm, sharpness ×${r.gain} (DOF ~${r.dof_um} µm)`);
