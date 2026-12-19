@@ -202,7 +202,9 @@ D: root: Logger is shutting down
 - **Log clue:** at start, OBI printed `device already has bitstream ID ac543cbee10d28291bcd073ab21c53b0`. Glasgow skips the FPGA download when the ID matches, so the gateware kept its state from before the restart. That state was most likely left by an earlier session: the stress tests, or the bridge restarts earlier that evening.
 - **Why the watchdog missed it:** OBI was alive and listening. A wedge is only detected when a job's frame times out, and no job was running.
 - **Fix (commit f5674a3):** `ObiService.start()` now always passes `--reload`, so every start reloads the bitstream (a few seconds). Unplugging the Glasgow also clears it.
-- **Open:** what wedged the gateware this time, given that no crash was recorded. Also: detect a wedge when no job is running (the page could report "connected, no frames for N s", and the bridge would then restart OBI).
+- **Detection added the same evening:** the page reports "connected, scanning live, no frame for three frame times plus 5 s (at least 8 s)" to the bridge (`POST /api/obi/stalled`). The bridge writes a wedge record (`obi_owner` page) and restarts OBI with the bitstream reloaded, at most once a minute. Tested with `mock_obi.py --stall-after 40` behind a test bridge. Chrome throttles timers in hidden tabs, so a background tab may report later.
+- **Found while testing:** a second bridge (for a test, on another port) adopted the main bridge's OBI through the shared `logs/obi.pid`, so its recovery could have restarted the real OBI. Fixed: the pid file is now per OBI port (`obi.pid` for 2224, `obi_<port>.pid` otherwise).
+- **Open:** what wedged the gateware this time, given that no crash was recorded.
 
 ## Cause found: Glasgow `ServerEndpoint` on Windows (event 2)
 

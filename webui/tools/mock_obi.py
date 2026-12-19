@@ -24,6 +24,8 @@ LEN = {0x0: 3, 0x1: 1, 0x2: 1, 0x3: 1, 0x4: 1, 0x5: 1, 0x6: 3, 0x9: 3, 0xA: 13, 
 _cache = {}
 PACE_NS = 125          # simulated time per dwell count (--pace 0: as fast as possible)
 SIM = None             # Sim() with --sim
+STALL_AFTER = None     # --stall-after N: after N frames, accept commands and send nothing (a wedge)
+FRAMES = 0             # frames started, all connections
 
 
 class Sim:
@@ -151,6 +153,10 @@ async def session(reader, writer):
                     region = struct.unpack(">6H", c[1:])
                     pos = 0
                     frame += 1
+                    global FRAMES
+                    FRAMES += 1
+                    if STALL_AFTER is not None and FRAMES == STALL_AFTER + 1:
+                        print(f"stalling after {STALL_AFTER} frames (as a wedged gateware)")
                     simg = None                                 # rendered at the frame's first run
                 elif kind == 0xC:
                     length, dwell = struct.unpack(">HH", c[1:])
@@ -172,6 +178,8 @@ async def session(reader, writer):
                         start = 0
                     pos += count
                     await asyncio.sleep(count * max(dwell, 1) * PACE_NS * 1e-9)
+            if STALL_AFTER is not None and FRAMES > STALL_AFTER:
+                out = bytearray()
             if out:
                 writer.write(bytes(out))
                 await writer.drain()
@@ -188,8 +196,10 @@ async def main():
     ap.add_argument("--bridge", default="http://127.0.0.1:8438", help="bridge whose status --sim follows")
     ap.add_argument("--seed", type=int, default=1, help="--sim: seed for the hidden true focus / stig")
     ap.add_argument("--truth", help="--sim: write the hidden true values to this JSON file")
+    ap.add_argument("--stall-after", type=int, help="after this many frames send nothing more (wedge test)")
     a = ap.parse_args()
-    global PACE_NS, SIM
+    global PACE_NS, SIM, STALL_AFTER
+    STALL_AFTER = a.stall_after
     PACE_NS = a.pace
     if a.sim:
         import json

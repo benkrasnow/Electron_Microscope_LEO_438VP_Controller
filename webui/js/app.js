@@ -10,6 +10,9 @@ const viewer = new Viewer($("canvas"));
 // The worker is built from in-page code (obi-worker.js defines obiWorkerMain), so it also runs
 // when the page is opened straight from disk, where file-based workers are blocked.
 const worker = new Worker(URL.createObjectURL(new Blob([`(${obiWorkerMain.toString()})();`], { type: "text/javascript" })));
+// Stall watchdog clock: restarted by every frame and by every change sent to the worker.
+let frameClock = performance.now(), stallReported = 0;
+{ const post = worker.postMessage.bind(worker); worker.postMessage = (m) => { frameClock = performance.now(); post(m); }; }
 let st = null;                 // last status from the box
 let lastFrame = null;          // {w,h,bits,data}: last full-field frame (live or photo)
 // Focus window: OBI rescans only a block of the live frame (same pixels, own dwell), painted in place.
@@ -642,6 +645,22 @@ addEventListener("keydown", (e) => {
 new ResizeObserver(() => placeWinBox()).observe($("viewport"));
 winInfo();
 
+// OBI wedge watchdog: scanning live with OBI connected, but no frame for several frame times
+// (at least 8 s) means the gateware is probably wedged (connected, no data). The bridge records
+// it and restarts OBI with the bitstream reloaded; the worker reconnects by itself afterwards.
+setInterval(() => {
+  if (!live || capturing || !obiState.obi || obiState.demo) return;
+  const c = liveCfg(), frameS = (c.w * c.h * c.dwellNs) / 1e9;
+  const waited = (performance.now() - frameClock) / 1000, limit = Math.max(8, 3 * frameS + 5);
+  if (waited < limit || performance.now() - stallReported < 65000) return;
+  stallReported = performance.now();
+  toast(`No image from OBI for ${waited.toFixed(0)} s although it is connected: asking the bridge to restart it`, true);
+  fetch("/api/obi/stalled", { method: "POST", body: JSON.stringify({ waited_s: waited, frame_s: frameS,
+    cfg: `${c.w}x${c.h} ${fmtDwell(c.dwellNs)}${c.win ? " window" : ""}` }) })
+    .then((r) => r.json()).then((r) => { if (!r.ok) toast(`OBI restart not done: ${r.err}`); })
+    .catch((e) => toast(`OBI restart request failed: ${e.message}`));
+}, 1000);
+
 async function startLive() {
   if (prefs.scanExt && st && st.eo.mode !== "external") await send("scan ext").catch(() => {});
   live = true;
@@ -784,6 +803,7 @@ let fpsCount = 0;
 worker.onmessage = async (ev) => {
   const m = ev.data;
   if (m.type === "frame") {
+    frameClock = performance.now();
     const f = { w: m.w, h: m.h, bits: m.bits, data: m.data };
     if (m.meta && m.meta.win) {
       if (!win.on) return;                                 // stale frame from before leaving the window
@@ -804,6 +824,7 @@ worker.onmessage = async (ev) => {
   } else if (m.type === "single-failed") {
     capturing = false; $("btnCapture").textContent = "◉ Capture"; toast("Capture failed: OBI connection lost");
   } else if (m.type === "status") {
+    frameClock = performance.now();
     obiState = { bridge: m.bridge, obi: m.obi, demo: !!m.demo || prefs.demo };
     chip($("lnkObi"), obiState.demo ? "warn" : m.obi ? "ok" : m.bridge ? "warn" : "bad");
     $("lnkObi").lastChild.textContent = obiState.demo ? "OBI (demo)" : "OBI";

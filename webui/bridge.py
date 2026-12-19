@@ -291,6 +291,44 @@ async def focus_api(path, method, body, args, reply_json):
         reply_json("404 Not Found", {"err": "unknown focus API path"})
 
 
+STALL_MIN_S = 60          # at most one page-reported wedge recovery per minute
+
+
+async def obi_stalled(body, args, reply_json):
+    """The page holds OBI and is scanning live, but no frame has come for a while (several frame
+    times): the gateware is probably wedged (connected, no data; notes/OBI_USB_ERRORS.md event 3).
+    Record it and restart OBI with the bitstream reloaded, as for a job's timed-out frame."""
+    try:
+        d = json.loads(body.decode("utf-8", "replace")) if body.strip() else {}
+    except ValueError:
+        d = {}
+    svc = args.obi
+    if svc is None:
+        reply_json("200 OK", {"ok": False, "err": "no local OBI service (remote OBI or simulation)"})
+        return
+    if obi_owner in (None, "job"):
+        reply_json("200 OK", {"ok": False, "err": "no page holds OBI now"})
+        return
+    now = time.time()
+    if getattr(args, "stall_busy", False) or now - getattr(args, "stall_t", 0) < STALL_MIN_S:
+        reply_json("200 OK", {"ok": False, "err": "a recovery ran less than a minute ago"})
+        return
+    args.stall_busy, args.stall_t = True, now
+    waited = float(d.get("waited_s", 0) or 0)
+    reason = (f"live view got no frame for {waited:.0f} s (expected one every {float(d.get('frame_s', 0) or 0):.2f} s; "
+              f"{d.get('cfg', '')})")
+    args.log(f"OBI: page reports {reason}")
+
+    async def go():
+        try:
+            ok = await asyncio.to_thread(svc.recover, reason, True)
+            args.log("OBI: recovered after the page's report" if ok else "OBI: recovery after the page's report failed")
+        finally:
+            args.stall_busy = False
+    asyncio.ensure_future(go())
+    reply_json("200 OK", {"ok": True, "started": True})
+
+
 async def job_api(path, method, body, args, writer, reply_json):
     """/api/job...: check, start, state, pause / resume / abort, preview of the last frame."""
     job = args.job
@@ -448,6 +486,8 @@ async def handle(reader, writer, args):
                               "Cache-Control: no-cache\r\nConnection: close\r\n\r\n").encode() + body)
             else:
                 reply_json("404 Not Found", dict(box.info(), err="no status: control box not connected"))
+        elif path == "/api/obi/stalled" and method == "POST":
+            await obi_stalled(body_raw, args, reply_json)
         elif path == "/api/box" and method == "GET":
             reply_json("200 OK", box.info())
         elif path == "/api/cmd" and method == "POST":

@@ -12,7 +12,7 @@ This is the operator interface for the microscope. It runs in **Chrome or Edge**
 
 **Usual way: the desktop shortcut "LEO 438VP"** (made by `powershell -ExecutionPolicy Bypass -File webui\tools\make_shortcut.ps1`). It starts the bridge without a console, starts the OBI applet server if it is not already running, and opens the page. If the bridge is already running it only brings its window forward and opens the page, so it is always safe to double-click.
 
-**OBI crashes.** With `--start-obi` (the shortcut) the bridge watches OBI. If OBI crashes or wedges (sends no data), the bridge writes a record, restarts it with the bitstream reloaded (about 5 s), and a running job scans the failed frame again, so long acquisitions keep going. Each event is in `webui/logs/obi_crashes.csv`, with its record in `webui/logs/crashes/`. Add each to [notes/OBI_USB_ERRORS.md](../notes/OBI_USB_ERRORS.md), which lists all the log files.
+**OBI crashes.** With `--start-obi` (the shortcut) the bridge watches OBI. If OBI crashes or wedges (sends no data), the bridge writes a record, restarts it with the bitstream reloaded (about 5 s), and a running job scans the failed frame again, so long acquisitions keep going. Live viewing is covered too: if the page scans live with OBI connected but gets no frame for three frame times plus 5 s (at least 8 s), it tells the bridge (`POST /api/obi/stalled`), which records a wedge and restarts OBI; the page reconnects by itself. At most once a minute. Every OBI start reloads the bitstream, since a wedged gateware otherwise survives a restart (Glasgow skips the download when the bitstream ID matches). Each event is in `webui/logs/obi_crashes.csv`, with its record in `webui/logs/crashes/`. Add each to [notes/OBI_USB_ERRORS.md](../notes/OBI_USB_ERRORS.md), which lists all the log files.
 
 **The status window.** The bridge always opens a small window, however it was started (shortcut, console, a script, Claude), so a running bridge is always on the desktop / taskbar as "LEO 438VP bridge - :8438". It shows:
 
@@ -260,7 +260,7 @@ Page preferences are kept in the browser (`localStorage`). Machine settings live
 | `js/obi-worker.js` | Web Worker (started from a Blob of `obiWorkerMain`): OBI binary protocol (Synchronize / RasterRegion / RasterPixelRun / Flush), frame parsing with sync-cookie checks, demo source |
 | `js/viewer.js` | WebGL2 display (8-bit and 16-bit textures, black / white levels applied in the shader) |
 | `js/tiff.js` | 8/16-bit TIFF writer |
-| `tools/mock_obi.py` | stand-in OBI TCP server for testing without a Glasgow (`--pace 0` = as fast as possible; `--sim` renders the simulated SEM following a bridge's status) |
+| `tools/mock_obi.py` | stand-in OBI TCP server for testing without a Glasgow (`--pace 0` = as fast as possible; `--sim` renders the simulated SEM following a bridge's status; `--stall-after N` stops sending after N frames, like a wedged gateware) |
 
 ## Tested (2026-11-14, without the microscope)
 

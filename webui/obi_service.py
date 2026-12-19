@@ -123,7 +123,9 @@ class ObiService:
         self.dir, self.port, self.log = obi_dir, port, log
         self.auto, self.stock, self.trace = auto, stock, trace
         self.context = context or (lambda: {})
-        self.pidfile = os.path.join(LOGS, "obi.pid")
+        # One pid file per OBI port: a bridge adopts only an OBI on its own port (a test bridge on
+        # another port must never take over, and then restart, the main bridge's OBI).
+        self.pidfile = os.path.join(LOGS, "obi.pid" if int(port) == 2224 else f"obi_{int(port)}.pid")
         self.logfile = os.path.join(LOGS, "obi.log")
         self.consfile = os.path.join(LOGS, "obi_console.log")
         self.csvfile = os.path.join(LOGS, "obi_crashes.csv")
