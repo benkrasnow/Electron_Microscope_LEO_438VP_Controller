@@ -182,6 +182,8 @@ Page preferences are kept in the browser (`localStorage`). Machine settings live
 | `bridge.py` | SEM server: page files, `/api` (control box), `/obi` relay, jobs; single instance |
 | `bridge_window.py` | the bridge's status window (tkinter) and the OBI applet server it can start |
 | `tools/make_shortcut.ps1` | makes the desktop shortcut "LEO 438VP" |
+| `tools/obi_stress.py` | stress test of the OBI applet / Glasgow link, for [notes/OBI_USB_ERRORS.md](../notes/OBI_USB_ERRORS.md) |
+| `tools/obi_launch_patched.py` | starts the OBI applet with the fix for Glasgow's Windows dropped-client crash (event 2 there); `--reload` reloads the bitstream |
 | `tools/make_icon.py`, `icons/` | draws the LEO 438VP icon (a stylized SEM column) used by the shortcut, the bridge window and the page |
 | `box_link.py` | bridge's control-box link: finds the box, owns the serial port, shares it between clients (pyserial) |
 | `leo_client.py` | Python client for the bridge API |

@@ -1,6 +1,8 @@
 # OBI / Glasgow USB errors: log for root-causing
 
-The OBI applet server (`pdm server` = `python -m obi.launch`) sometimes dies with a USB error from the Glasgow. They have happened before, on this setup, before this log was started. Each occurrence gets an entry below, with everything known at the time, so that a pattern can be found and the cause fixed. Add new events at the end of [Events](#events), using the [template](#template-for-a-new-event).
+The OBI applet server (`pdm server` = `python -m obi.launch`) sometimes dies, with a USB error from the Glasgow or (event 2) a network error. They have happened before, on this setup, before this log was started.
+
+**Status (2026-12-18).** One cause is found and fixed in a test launcher: on Windows, a client hanging up while the applet is still sending to it ends the applet (event 2, [Glasgow bug](#cause-found-glasgow-serverendpoint-on-windows-event-2)). Both events came right after a client was dropped and another connected at once. The `LIBUSB_ERROR_IO` of event 1 is not explained yet. Each occurrence gets an entry below, with everything known at the time, so that a pattern can be found and the cause fixed. Add new events at the end of [Events](#events), using the [template](#template-for-a-new-event).
 
 ## Setup (as of 2026-12-18, PC DESKTOP-5L6IUON)
 
@@ -8,14 +10,31 @@ The OBI applet server (`pdm server` = `python -m obi.launch`) sometimes dies wit
 |---|---|
 | Host | DESKTOP-5L6IUON, Windows 10 Home 10.0.19043 |
 | Glasgow | revC3, serial `C3-20240228T165424Z`, VID:PID `20B7:9DB1`, firmware string "git 4fe35360" |
-| Windows driver | **libusb-win32**: service `libusb0`, driver 1.4.0.0, device class "libusb-win32 devices" (not WinUSB) |
-| USB attachment | Port 8 of the root hub (`USB\ROOT_HUB30\5&112c06cf&0&0`), no external hub, on a **Renesas USB 3.0 xHCI controller** (`PCI\VEN_1912&DEV_0014`, uPD720201/uPD720202) with the Microsoft xHCI driver |
+| Windows driver | **libusb-win32**: service `libusb0`, driver 1.4.0.0, device class "libusb-win32 devices" (not WinUSB). Installed with Zadig on the OBI team's advice (see [History](#history-before-this-log)) |
+| USB attachment | Port 8 of the root hub (`USB\ROOT_HUB30\5&112c06cf&0&0`), no external hub, on a **Renesas USB 3.0 xHCI controller** (`PCI\VEN_1912&DEV_0014`, uPD720201/uPD720202) with the Microsoft xHCI driver. The Renesas card was added on purpose, to keep the Glasgow off the built-in Intel USB, which had proven flaky in certain conditions |
 | Other USB devices | The Teensies (control box 6154750 = COM3, logger 2065850 = COM4) are behind external hubs (VID 045B and VID 35D6). The PC also has an Intel xHCI controller (`PCI\VEN_8086&DEV_A12F`) |
 | OBI software | `C:\OBI823\Open-Beam-Interface`, git `401d19b8bd22267088693e303e7031efdb4ef905` ("launch: use float instead of int for voltage argument"), with local modifications: `software/obi/gui/components/scan_parameters.py`, `software/obi/gui/main.py`, `software/obi/macros/frame_buffer.py`, `software/obi/macros/vector.py`, `software/obi/transfer/abc.py`, `software/obi/transfer/tcp.py`; also untracked `software/glasgow/` and several "- Copy.py" files |
 | OBI config | `software/microscope.toml` (local): FEI DB example plus `yflip = true` (the LEO profile) |
 | Python (OBI venv) | 3.13.4, `glasgow 0.1.dev2617+g8b02130.d20250823`, python `libusb1 3.3.1`, libusb 1.0.28.11946, amaranth 0.5.7 |
 | Gateware | bitstream ID `ac543cbee10d28291bcd073ab21c53b0` (already loaded at start: "device already has bitstream ID"); ports A and B at 5.0 V |
 | Clients | `webui/bridge.py`: relays the page's live view, and takes OBI itself for jobs and single images (`job_runner.ObiCapture`). One TCP client at a time; a new connection drops the old one |
+
+## History before this log
+
+From the user, and from the user's correspondence with the OBI developers (Nanographs) in 2024–2026. These are summaries, not quotes.
+
+- **Driver choice.**
+  - **Dec 2024 (OBI developers):** OBI on Windows is less well supported than on Mac/Linux. Glasgow has driver-latency limits on Windows, and on some computers they had to try different drivers to find one that works best with Glasgow. A libusb error when first running the server means a different driver is needed.
+  - **Dec 2024, first setup:** with the default driver, the Glasgow benchmark worked, but starting a live scan failed with `LIBUSB_ERROR_IO` in `setInterfaceAltSetting`, called from Glasgow's `demultiplexer.reset`.
+  - **The OBI developers' advice:** install **libusb-win32** for the Glasgow with Zadig, as the driver that works best for them on Windows. They also suggested removing the `_packets_per_xfer = 128` tweak in `launch.py`. Removing that tweak didn't help; switching to libusb-win32 did (Jan 2025).
+  - This is the opposite of Glasgow's own documentation, which says WinUSB. Neither choice is tested on this setup, so both get stress-tested here.
+- **USB controller.** The Renesas card was added to keep the Glasgow off the Intel USB, which had been flaky in certain conditions.
+- **Intermittent crash, 2025–2026.**
+  - **Jan 2025:** the OBI GUI sometimes hung in live scanning.
+  - **July 2026:** an intermittent crash, where the OBI GUI window suddenly closed, with no message.
+  - The OBI developers had not seen it on Mac and planned to reproduce it on Windows.
+  - On 2026-07-20 the user sent them the server and GUI logs of one crash ("Jul20c"), a log of a different failure ("Jul20a") and a Zadig screenshot. No later reply was found.
+  - Those logs are attachments to that email thread ("OBI bug") and have not been read for this file yet. They may show whether the July crash is event 2's bug.
 
 ## Events
 
@@ -118,19 +137,89 @@ D: root: Logger is shutting down
 [exited with code 1]
 ```
 
-## Hypotheses (ranked; update as events come in)
+### 2. 2026-12-18 17:02:17 PST: `ConnectionAbortedError` (WinError 10053) from a dropped client, applet server exited; gateware wedged afterwards
 
-1. **The libusb-win32 kernel driver.**
-   - The Glasgow is bound to `libusb0.sys` 1.4.0.0. libusb-1.0 drives it through its "libusb0" backend, which is the least-tested Windows backend.
-   - Glasgow's own documentation tells Windows users to install **WinUSB**, with Zadig.
+**What happened.**
+- Found by the first trial run of `webui/tools/obi_stress.py` (all patterns), 1 min 49 s and 89 cycles in, on cycle #89 (`drop`).
+- That cycle started a 2048² 16-bit frame (about 2 s) and closed the TCP connection 0.1–1.5 s later, without an Abort. Then it connected again at once (0 or 10 ms).
+- The applet logged "connection from [127.0.0.1]:7754 lost" and "new connection from [127.0.0.1]:7755", received the new client's first 40 bytes, and exited.
+- **The exception:** `ConnectionAbortedError: [WinError 10053] An established connection was aborted by the software in your host machine`. It came from the proactor's `WSASend` of data for the *old* socket, delivered through `ServerEndpoint._refill` to `forward_out` → TaskGroup in `attach_to_pipe`, so the whole applet exited (code 1).
+- The previous 17 `drop` cycles of that run were fine.
+
+**Context.**
+- **The applet:** stock `pdm server`, running since about 16:28, so about 34 minutes. Before the test it served the bridge (pid 7912), whose page link closed at 16:59:21.
+- **The test:** the stress test was the only client. Stats before the crash: small 17, large 15, abort 19, drop 17 (plus the failing one), burst 20, all ok.
+- **The SEM:** state unchanged from event 1 (images are noise).
+- **Windows:** no USB / Kernel-PnP events in the System log.
+
+**After the crash.**
+- **Restarting the applet did not help.** After a `pdm server` restart it accepted connections and commands, but returned no data: 27 `drop` cycles and two plain frames all timed out.
+- Glasgow had skipped loading the bitstream ("device already has bitstream ID"), so the gateware kept the state it had when the applet died mid-stream. It was **wedged**.
+- **What fixed it:** starting the applet with the bitstream reloaded (`obi_launch_patched.py --reload`). No replug was needed.
+- In event 1, by contrast, a plain restart worked.
+
+**Cause: found.** See [below](#cause-found-glasgow-serverendpoint-on-windows-event-2).
+
+**Traceback** (OBI applet output; the `T:` trace lines left out; full output kept locally in `webui/logs/obi_event2_2026-12-18_1702.log`):
+```
+I: socket: : connection from [127.0.0.1]:7754 lost
+I: socket: : new connection from [127.0.0.1]:7755
+D: root: Logger is shutting down
+  + Exception Group Traceback (most recent call last):
+  |   ... (same frames as event 1, down to)
+  |   File "C:\OBI823\Open-Beam-Interface\software\.venv\Lib\site-packages\glasgow\support\endpoint.py", line 234, in attach_to_pipe
+  |     async with asyncio.TaskGroup() as group:
+  | ExceptionGroup: unhandled errors in a TaskGroup (1 sub-exception)
+  +-+---------------- 1 ----------------
+    | Traceback (most recent call last):
+    |   File "...\glasgow\support\endpoint.py", line 225, in forward_out
+    |     data = await self.recv()
+    |   File "...\glasgow\support\endpoint.py", line 162, in recv
+    |     await self._refill()
+    |   File "...\glasgow\support\endpoint.py", line 145, in _refill
+    |     self._buffer = await future
+    |   File "C:\Python313\Lib\asyncio\proactor_events.py", line 402, in _loop_writing
+    |     self._write_fut = self._loop._proactor.send(self._sock, data)
+    |   File "C:\Python313\Lib\asyncio\windows_events.py", line 543, in send
+    |     ov.WSASend(conn.fileno(), buf, flags)
+    | ConnectionAbortedError: [WinError 10053] An established connection was aborted by the software in your host machine
+    +------------------------------------
+[exited with code 1]
+```
+
+## Cause found: Glasgow `ServerEndpoint` on Windows (event 2)
+
+- **Where:** `glasgow/support/endpoint.py`, `ServerEndpoint`.
+  - `connection_lost(exc)` queues the socket's exception.
+  - `_refill()` turns it into end-of-stream only for `except (BrokenPipeError, ConnectionResetError)`, added upstream in May 2025 ("treat -EPIPE / -ECONNRESET as disconnection").
+- **Why Windows:** a client that closes while the applet is still writing to it ends, on Windows, with **`ConnectionAbortedError`** (WinError 10053). On Linux/macOS it is usually EPIPE or ECONNRESET, which are caught.
+- **What follows:** the uncaught error escapes `forward_out`, the TaskGroup cancels everything, and the applet exits. If that happens mid-frame, the gateware is left wedged until the bitstream is reloaded.
+- **Upstream is not fixed:** as of 2026-12-18 the same `except` line is on Glasgow `main`.
+- **When it happens:** every time a client hangs up while a frame is streaming, which the bridge does on purpose when a job or image displaces the live page. Whether it fires is a race (it needs a write still pending on the old socket), so it is rare per drop.
+- **The fix:** catch `ConnectionError` (whose subclasses are those two, plus `ConnectionAbortedError` and `ConnectionRefusedError`) in `_refill`. It is applied in memory by `webui/tools/obi_launch_patched.py`; the OBI/Glasgow install is unchanged. The launcher logs "treated as end-of-stream (patched…)" each time the fix catches one.
+- **Tests of the patched applet (17:10–17:27, after `--reload`):**
+  - 183 `drop` cycles in 7 min: 0 failures;
+  - 423 cycles of all patterns in 9 min: 0 failures, 0.89 GB.
+  - The patched branch never fired in those runs, so they show the patch does no harm, **not** that it fixes the crash. That needs the error to occur under the patch: longer runs, which will log it when it does.
+- **Could it be the July 2026 "GUI suddenly closes" crash?** Possibly: the GUI also drops and re-opens its connection. The Jul20c server log would tell.
+- **Could event 1 be related?** Both came right after a drop and an immediate reconnect, so the dropped-client path is the leading suspect for event 1 as well. But event 1's error was a USB submit failure, not a socket error, so it is still open.
+
+## Hypotheses for the USB error of event 1 (ranked; update as events come in)
+
+1. **A client dropped mid-stream, followed at once by a new client.**
+   - The failing connection came right after the previous client was dropped, in event 1 (possibly the live page being displaced) and in event 2.
+   - Event 2 shows this path is fragile on Windows. In event 1 the applet may still have had IN data queued for the old client while OUT commands arrived from the new one.
+   - Against it: the same hand-over happened many times without trouble (200+ drops in the stress test).
+   - **Test:** the stress test's `drop` pattern, for hours, on the patched applet, so that event 2's crash can't mask anything else.
+2. **The libusb-win32 kernel driver.**
+   - The Glasgow is bound to `libusb0.sys` 1.4.0.0. libusb-1.0 drives it through its "libusb0" backend, the least-tested Windows backend.
    - A `LIBUSB_ERROR_IO` at *submit* time on Windows usually comes from the backend or driver rejecting the request, not from the bus.
-   - **Test:** switch the Glasgow to WinUSB in Zadig, then run the stress test below. Note: other OBI tools on this PC must then also use WinUSB, which glasgow/libusb-1.0 handles natively.
-2. **The Renesas uPD720201/202 xHCI controller.** These add-in or second controllers have a history of flaky bulk transfers under the Microsoft xHCI driver, and the Glasgow sits directly on its root hub. **Test:** move the Glasgow to a port on the Intel controller (the one the Teensy hubs use), or update the Renesas firmware and driver.
-3. **A client dropped mid-stream, followed at once by a new client.**
-   - The failing connection came right after the previous client was dropped (event 1, possibly the live page being displaced).
-   - The applet may still have had IN data queued for the old client while OUT commands arrived from the new one.
-   - Against it: the same hand-over happened several times without trouble.
-   - **Test:** the stress test with drop/reconnect cycles.
+   - **But:** libusb-win32 is the driver Nanographs recommended, and the default driver failed outright here in Dec 2024 (see [History](#history-before-this-log)). Glasgow's documentation says WinUSB.
+   - **Test:** compare libusb-win32, WinUSB and libusbK, each installed with Zadig, under the same stress test. Zadig can switch back.
+3. **The USB controller.**
+   - The Glasgow sits directly on the root hub of the Renesas uPD720201/202. Such add-in controllers have a mixed record with bulk transfers under the Microsoft xHCI driver.
+   - **But:** the Renesas was added because the Intel USB was flaky in certain conditions, so neither is known good.
+   - **Test:** run the same stress test on each, and also try updating the Renesas firmware.
 4. **Electrical: transients or ground from the SEM side.**
    - The Glasgow's ports run at 5 V into the scan and video cabling.
    - Against it: the device didn't re-enumerate or reset, and the bitstream stayed loaded. The SEM had no beam or EHT at the time.
@@ -138,16 +227,35 @@ D: root: Logger is shutting down
 
 ## Root-causing plan
 
-- **Stress test (to write: `webui/tools/obi_stress.py`).** Hammer the applet with the patterns the bridge uses, logging each cycle with a timestamp:
-  - many small frames on one connection;
-  - large sliced frames;
-  - Abort in the middle of a frame;
-  - drop the connection mid-frame and reconnect at once;
-  - all of these alternating.
+- **Stress test: `webui/tools/obi_stress.py` (written 2026-12-18).** It talks to the applet directly, so nothing else may use OBI while it runs: close the page's live view, and run no job. It picks at random among five patterns:
 
-  Run it for hours in each configuration: libusb-win32 vs WinUSB driver × Renesas vs Intel port. The error rate per configuration then says which one is to blame.
+  | Pattern | What it does |
+  |---|---|
+  | `small` | 30 small frames on one connection (128–512², 8/16-bit) |
+  | `large` | one 1024² or 2048² frame, sent in slices |
+  | `abort` | a 2 s frame aborted part-way, then a frame on the same connection |
+  | `drop` | a 2 s frame whose connection is closed mid-stream, then a new connection 0–100 ms later (the hand-over of events 1 and 2) |
+  | `burst` | 5–20 connect / tiny frame / disconnect cycles |
+
+  - **Log:** one line per cycle in `webui/logs/obi_stress_<date>_<time>.log`, with a summary every 10 min and at the end. The header records the Glasgow's driver, port and controller, read from Windows.
+  - **If the applet dies,** the log says so. With `--wait-restart` the test waits for it to be restarted and then goes on.
+  - **Options:** `--label` names the configuration under test; `--patterns`, `--hours` / `--minutes` and `--seed` choose what runs.
+  - **Run:**
+    ```
+    python webui/tools/obi_stress.py --label "libusb0, Renesas port 8, patched" --hours 2 --wait-restart
+    ```
+  - **Matrix:** start the applet with `obi_launch_patched.py` (so event 2 can't hide anything else), and run for hours in each configuration: driver (libusb-win32 / WinUSB / libusbK) × controller (Renesas / Intel). The error rate per configuration then says which one is to blame. Then run the stock applet once more, long enough to catch event 2 again, as the baseline for the patch.
+- **Applet launcher with the fix: `webui/tools/obi_launch_patched.py`.** It runs `obi.launch` with the event-2 fix applied in memory. `--reload` forces the bitstream to load again, which cures the wedged state. Run it from the OBI software folder with the venv's Python:
+  ```
+  cd C:\OBI823\Open-Beam-Interface\software
+  .venv\Scripts\python.exe "<repo>\webui\tools\obi_launch_patched.py" --reload
+  ```
+  The bridge window's Start OBI still runs the stock `obi.launch`.
 - **Watchdog (to add to the bridge window).** If the applet process exits, or port 2224 closes, log it with the OBI output tail and restart it, so a job loses one frame instead of the rest of the run. That needs OBI to be started from the window (Start OBI, or `--start-obi`), which captures its output in `webui/logs/obi.log`.
-- **Report upstream** to Glasgow / OBI with this file, if WinUSB on the Intel controller still fails.
+- **Report upstream:**
+  - **Event 2 now:** a one-line fix for Glasgow's `ServerEndpoint._refill` on Windows (catch `ConnectionError`), plus the wedged-gateware observation. The same might also be behind the July 2026 crash the OBI developers were looking at.
+  - **Event 1:** once the driver × controller runs say something.
+- **Avoid the trigger in the bridge.** Before closing a displaced client's OBI socket, it could send Abort and read until the applet is quiet, so that no write is pending when it closes. That would also need the page's own disconnects (tab closed) to be survivable, which only the Glasgow fix gives.
 
 ## Logging now in place (2026-12-18)
 
@@ -168,6 +276,7 @@ Context: applet uptime and number of connections; what the failing connection wa
   clients); the SEM state (beam, EHT, kV, pumping, stage moving); bridge.log lines around it.
 After: was the device still enumerated? Windows System log (USB, Kernel-PnP) entries? Did a plain
   restart work, or did it need a replug or a power cycle? Was the bitstream still loaded?
-Setup changes since the last event: driver, USB port / controller, OBI or glasgow version, cables.
+Setup changes since the last event: driver, USB port / controller, OBI or glasgow version, cables,
+  stock or patched launcher.
 Full traceback.
 ```
