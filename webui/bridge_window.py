@@ -15,14 +15,14 @@ import time
 import webbrowser
 
 import tkinter as tk
-from tkinter import messagebox, ttk
+from tkinter import filedialog, messagebox, ttk
 
 BG, PANEL, FG, MUTED = "#12161c", "#1a2029", "#dde3ea", "#8a96a5"
 OK, WARN, BAD, OFF = "#3fb950", "#d29922", "#f85149", "#59636e"
 CREATE_NO_WINDOW = 0x08000000
 
 
-from obi_service import port_listening  # noqa: E402  (bind test, never a connection)
+from obi_service import check_obi_dir, find_obi_dir, port_listening, save_settings  # noqa: E402
 
 
 class StatusWindow:
@@ -69,7 +69,7 @@ class StatusWindow:
         grid.pack(fill="x", padx=14)
         self.rows = {}
         for i, (key, label) in enumerate([("page", "Page"), ("box", "Control box"), ("obi", "OBI applet"),
-                                          ("clients", "Clients"), ("job", "Job")]):
+                                          ("obidir", "OBI folder"), ("clients", "Clients"), ("job", "Job")]):
             c = tk.Canvas(grid, width=12, height=12, bg=PANEL, highlightthickness=0)
             c.create_oval(2, 2, 11, 11, fill=OFF, outline="", tags="d")
             c.grid(row=i, column=0, padx=(10, 4), pady=4)
@@ -78,6 +78,10 @@ class StatusWindow:
             v = tk.Label(grid, text="-", bg=PANEL, fg=FG, font=("Segoe UI", 9), anchor="w", justify="left")
             v.grid(row=i, column=2, sticky="w", padx=(0, 10))
             self.rows[key] = (c, v)
+            if key == "obidir":
+                self.b_dir = ttk.Button(grid, text="Change...", command=self.change_obi_dir, padding=(6, 0))
+                self.b_dir.grid(row=i, column=3, sticky="e", padx=(0, 8), pady=2)
+                v.configure(wraplength=360)
         grid.columnconfigure(2, weight=1)
         url = f"http://localhost:{args.port}/"
         self.rows["page"][1].configure(text=url, fg="#58a6ff", cursor="hand2")
@@ -176,6 +180,8 @@ class StatusWindow:
         self.b_obi.configure(text="Stop OBI" if mine else "Start OBI",
                              state="normal" if mine or (can_start and not self.obi_listen) else "disabled")
 
+        self.show_obi_dir()
+
         n = len(box.clients)
         self.set_row("clients", OK if n else OFF, f"{n} page / script connection{'s' if n != 1 else ''}"
                      if n else "none (open the page)")
@@ -220,6 +226,73 @@ class StatusWindow:
             self.obi.gave_up = False
             self.obi.restarts.clear()
             self.obi.start(why="Start OBI pressed")
+        self.obi_checked = 0
+
+    # ------------------------------------------------------------ OBI folder
+    def show_obi_dir(self):
+        a = self.args
+        d = a.obi_dir
+        if self.obi is None:
+            self.set_row("obidir", OFF, f"{d or '(none)'} - not used (OBI at {a.obi_host}, not on this computer)")
+            self.b_dir.configure(state="disabled")
+            return
+        errors, warnings = check_obi_dir(d)
+        src = {"--obi-dir": "from --obi-dir", "saved": "saved", "default": "default",
+               "none": "not set"}.get(getattr(a, "obi_dir_source", ""), "")
+        if errors:
+            self.set_row("obidir", BAD, f"{d or '(none)'}\n{'; '.join(errors)}: press Change...")
+        else:
+            col = WARN if warnings else OK
+            note = f"\n{'; '.join(warnings)}" if warnings else ""
+            if self.obi.running() and self.obi.started_dir and \
+                    os.path.normcase(self.obi.started_dir) != os.path.normcase(d):
+                col, note = WARN, note + f"\nOBI running now is from {self.obi.started_dir} (Stop / Start OBI to switch)"
+            self.set_row("obidir", col, f"{d}  ({src}){note}")
+        self.b_dir.configure(state="normal")
+
+    def change_obi_dir(self):
+        a = self.args
+        start = a.obi_dir if a.obi_dir and os.path.isdir(a.obi_dir) else os.path.expanduser("~")
+        p = filedialog.askdirectory(parent=self.root, initialdir=start, mustexist=True,
+                                    title="OBI software folder (the one with .venv and microscope.toml)")
+        if not p:
+            return
+        p = find_obi_dir(os.path.normpath(p))
+        errors, warnings = check_obi_dir(p)
+        if errors:
+            if not messagebox.askyesno("OBI folder", f"{p}\n\nOBI cannot start from this folder:\n- "
+                                       + "\n- ".join(errors) + "\n\nUse it anyway?", icon="warning",
+                                       parent=self.root):
+                return
+        elif warnings:
+            messagebox.showwarning("OBI folder", f"{p}\n\n" + "\n".join(warnings), parent=self.root)
+        if a.obi_dir and os.path.normcase(p) == os.path.normcase(a.obi_dir):
+            return
+        old = a.obi_dir
+        try:
+            save_settings(obi_dir=p)
+        except OSError as e:
+            messagebox.showerror("OBI folder", f"Could not save the setting: {e}", parent=self.root)
+            return
+        a.obi_dir, a.obi_dir_source = p, "saved"
+        self.obi.dir = p
+        self.add_log(f"OBI folder set to {p} (was {old or 'none'}); saved in webui/bridge_settings.json")
+        if a.log is not self.add_log:
+            a.log(f"OBI folder set to {p} (was {old or 'none'})")
+        msg = ""
+        if "--obi-dir" in sys.argv:
+            msg = ("This bridge was started with --obi-dir, which overrides the saved folder: remove it from "
+                   "the shortcut or command line to use the new folder after a restart.\n\n")
+        if self.obi.running():
+            if self._job_running():
+                messagebox.showinfo("OBI folder", msg + "A job is running: OBI keeps running from the old folder. "
+                                    "Stop and Start OBI after the job to switch.", parent=self.root)
+            elif messagebox.askyesno("OBI folder", msg + "OBI is running from the old folder. Restart it from the "
+                                     "new folder now?", parent=self.root):
+                self.obi.stop()
+                self.obi.start(why="OBI folder changed")
+        elif msg:
+            messagebox.showinfo("OBI folder", msg, parent=self.root)
         self.obi_checked = 0
 
     def _job_running(self):

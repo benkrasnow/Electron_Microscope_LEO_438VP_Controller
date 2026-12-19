@@ -21,10 +21,18 @@ This is the operator interface for the microscope. It runs in **Chrome or Edge**
 | Page | the address; click to open it |
 | Control box | connected (port, USB serial), searching, not found, released |
 | OBI applet | listening or not on its port (checked without connecting, which would drop OBI's client), and whether a page or a job holds it |
+| OBI folder | the OBI `software` folder (with `.venv`, `obi` and `microscope.toml`) that Start OBI and the watchdog use, where the setting came from, and any problem with it. **Change...** picks another folder (the repository folder works too: its `software` folder is found) |
 | Clients | pages and scripts connected to `/api` |
 | Job | the running or last job, frames and time left |
 
 Buttons: **Open page**, **Release box / Connect box**, **Start OBI / Stop OBI** (the applet server, run by `webui/obi_launch.py` with the OBI folder's `.venv`, as `pdm server` does but with the Glasgow dropped-client fix, timestamped rotating `webui/logs/obi.log` and crash capture; `--obi-stock` runs it without the fix, `--obi-trace` keeps the large TRACE output; one started from a window survives a bridge restart and the new bridge takes it over; one started elsewhere is shown as such and left alone), **Restart** (after a code update: the bridge stops and starts again with the same options) and **Stop**. Closing the window stops the bridge (it asks first and warns when a job is running) and the OBI server it started. The window's log has what the console shows.
+
+**The OBI folder** comes from, in this order:
+1. `--obi-dir` on the command line;
+2. the folder chosen with Change..., saved for this computer in `webui/bridge_settings.json` (git-ignored);
+3. the default `C:\OBI823\Open-Beam-Interface\software`.
+
+A new folder is used from the next Start OBI. If OBI is running, the window offers to restart it from the new folder, unless a job is running.
 
 Only one bridge runs per port: a second start brings the running one's window forward and exits.
 

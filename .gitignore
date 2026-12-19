@@ -47,3 +47,4 @@ analysis/*.pkl
 
 # Web UI bridge run logs (OBI applet output, pid)
 webui/logs/
+webui/bridge_settings.json

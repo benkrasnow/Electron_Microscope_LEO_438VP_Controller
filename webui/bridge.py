@@ -442,8 +442,9 @@ def parse_args():
     ap.add_argument("--no-box", action="store_true", help="do not open the control box (imaging only)")
     ap.add_argument("--open", action="store_true", help="open the page in the browser")
     ap.add_argument("--start-obi", action="store_true", help="start the OBI applet server if it is not running")
-    ap.add_argument("--obi-dir", default=DEFAULT_OBI_DIR if os.path.isdir(DEFAULT_OBI_DIR) else None,
-                    help=f"OBI software folder with its .venv, for Start OBI (default {DEFAULT_OBI_DIR})")
+    ap.add_argument("--obi-dir", default=None,
+                    help="OBI software folder with its .venv, for Start OBI (default: the folder set in the "
+                         f"window, saved in webui/bridge_settings.json, else {DEFAULT_OBI_DIR})")
     ap.add_argument("--no-window", action="store_true", help="no status window (console only)")
     ap.add_argument("--obi-stock", action="store_true",
                     help="start OBI without the Glasgow dropped-client fix (to reproduce event 2)")
@@ -526,6 +527,16 @@ def main():
         sys.stdout = sys.stderr = f
         print(f"\n==== {time.strftime('%Y-%m-%d %H:%M:%S')} pid {os.getpid()}: {' '.join(sys.argv)}")
     args = parse_args()
+    from obi_service import load_settings
+    saved = load_settings().get("obi_dir")
+    if args.obi_dir:
+        args.obi_dir_source = "--obi-dir"
+    elif saved:
+        args.obi_dir, args.obi_dir_source = saved, "saved"
+    elif os.path.isdir(DEFAULT_OBI_DIR):
+        args.obi_dir, args.obi_dir_source = DEFAULT_OBI_DIR, "default"
+    else:
+        args.obi_dir_source = "none"
     args.job = None
     args.imaging = False
     args.window = None
@@ -573,6 +584,7 @@ def main():
         from obi_service import ObiService
         args.obi = ObiService(args.obi_dir, args.obi_port, log, auto=args.start_obi, stock=args.obi_stock,
                               trace=args.obi_trace, context=obi_context)
+        log(f"OBI folder: {args.obi_dir or '(none)'} ({args.obi_dir_source})")
 
     def start_obi():
         if args.obi is None or not args.start_obi:

@@ -60,6 +60,53 @@ def pid_alive(pid):
     return f'"{pid}"' in r.stdout and "python" in r.stdout.lower()
 
 
+SETTINGS = os.path.join(HERE, "bridge_settings.json")     # per computer, git-ignored
+
+
+def load_settings():
+    try:
+        import json
+        with open(SETTINGS, encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_settings(**kw):
+    import json
+    d = load_settings()
+    d.update(kw)
+    tmp = SETTINGS + ".part"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(d, f, indent=2)
+    os.replace(tmp, SETTINGS)
+
+
+def check_obi_dir(path):
+    """(errors, warnings) for an OBI software folder: errors mean OBI cannot start from it."""
+    errors, warnings = [], []
+    if not path:
+        return ["no folder set"], warnings
+    if not os.path.isdir(path):
+        return [f"folder not found: {path}"], warnings
+    if not os.path.exists(os.path.join(path, ".venv", "Scripts", "python.exe")):
+        errors.append("no .venv\\Scripts\\python.exe (run `pdm install` there)")
+    if not os.path.exists(os.path.join(path, "obi", "launch.py")):
+        errors.append("no obi\\launch.py (not the OBI 'software' folder)")
+    if not os.path.exists(os.path.join(path, "microscope.toml")):
+        warnings.append("no microscope.toml (OBI needs the microscope profile there)")
+    return errors, warnings
+
+
+def find_obi_dir(path):
+    """The OBI software folder at or just below path (so the repository folder works too)."""
+    for p in (path, os.path.join(path, "software")):
+        if os.path.isdir(p) and not check_obi_dir(p)[0]:
+            return p
+    return path
+
+
 def tail_lines(path, n):
     try:
         with open(path, "rb") as f:
@@ -84,6 +131,7 @@ class ObiService:
         self.proc = None
         self.pid = None
         self.started_t = None
+        self.started_dir = None        # the folder the running OBI was started from
         self.stopping = False          # stop() asked: an exit is expected
         self.restarts = collections.deque()
         self.gave_up = False
@@ -95,9 +143,11 @@ class ObiService:
         self._alive = False
         self._tailing = None
         try:
-            pid = int(open(self.pidfile).read().strip())
+            lines = open(self.pidfile, encoding="utf-8").read().splitlines()
+            pid = int(lines[0].strip())
             if pid_alive(pid):
                 self.pid, self._alive, self._alive_t, self.started_t = pid, True, time.time(), time.time()
+                self.started_dir = lines[1].strip() if len(lines) > 1 else None
                 self.state = "running"
                 self.log(f"OBI: took over the applet server started earlier (pid {pid})")
                 self._tail(from_end=True)
@@ -160,10 +210,11 @@ class ObiService:
                                              creationflags=CREATE_NO_WINDOW if os.name == "nt" else 0)
             self.pid = self.proc.pid
             self.started_t = time.time()
+            self.started_dir = self.dir
             self.stopping = False
             self.state = "starting"
-            with open(self.pidfile, "w") as f:
-                f.write(str(self.pid))
+            with open(self.pidfile, "w", encoding="utf-8") as f:
+                f.write(f"{self.pid}\n{self.dir}\n")
             self._tail(from_end=True)
             return True
 
