@@ -5,6 +5,11 @@ the page at http://localhost:8438/. Pages, scripts and (later) the MCP server ar
 
     python bridge.py [--port 8438] [--obi-host localhost] [--obi-port 2224]
                      [--box-serial <USB serial no.> | --box-port COM3 | --no-box]
+                     [--open] [--start-obi] [--obi-dir <OBI software folder>] [--no-window]
+
+It opens a status window (bridge_window.py) however it is started, so it is always visible that
+it runs; closing the window stops it. Only one bridge runs per port: starting a second one brings
+the first one's window forward (and with --open opens the page) and exits.
 
 Needs pyserial for the control box (pip install pyserial); without it only imaging works.
 Listens on 127.0.0.1 only, and refuses requests whose Host or Origin is not this server.
@@ -18,6 +23,8 @@ HTTP:
   GET  /api/status      last status object (404 when the box is not connected)
   GET  /api/box         bridge / box state
   POST /api/cmd         body: one command line (text/plain) or {"cmd":"..."}; returns the reply
+  POST /api/window      bring the status window forward (used by a second start)
+  /api/job...           jobs (README, job_runner.py)
 
 WebSocket /obi:
   binary messages   = raw OBI command / data bytes, relayed unchanged in both directions
@@ -32,7 +39,12 @@ import json
 import mimetypes
 import os
 import struct
+import subprocess
 import sys
+import threading
+import time
+import urllib.request
+import webbrowser
 
 from box_link import ApiClient, BoxLink
 from job_runner import Job, JobError
@@ -314,6 +326,14 @@ async def handle(reader, writer, args):
                 body_raw = await reader.readexactly(n) if n else b""
             except (ValueError, asyncio.IncompleteReadError):
                 body_raw = b""
+        if path == "/api/window" and method == "POST":
+            win = getattr(args, "window", None)
+            if win is not None:
+                win.show_req = True
+            reply_json("200 OK", {"ok": True, "window": win is not None})
+            await writer.drain()
+            writer.close()
+            return
         if path.startswith("/api/job"):
             await job_api(path, method, body_raw, args, writer, reply_json)
             await writer.drain()
@@ -376,7 +396,11 @@ async def handle(reader, writer, args):
     writer.close()
 
 
-async def main():
+DEFAULT_OBI_DIR = r"C:\OBI823\Open-Beam-Interface\software"
+CREATE_NO_WINDOW = 0x08000000
+
+
+def parse_args():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--port", type=int, default=8438, help="HTTP port for the page (default 8438)")
     ap.add_argument("--obi-host", default="localhost", help="OBI applet TCP host")
@@ -384,27 +408,158 @@ async def main():
     ap.add_argument("--box-serial", help="USB serial number of the control-box Teensy (skips the search)")
     ap.add_argument("--box-port", help="serial port of the control box, e.g. COM3 (skips the search)")
     ap.add_argument("--no-box", action="store_true", help="do not open the control box (imaging only)")
-    args = ap.parse_args()
+    ap.add_argument("--open", action="store_true", help="open the page in the browser")
+    ap.add_argument("--start-obi", action="store_true", help="start the OBI applet server if it is not running")
+    ap.add_argument("--obi-dir", default=DEFAULT_OBI_DIR if os.path.isdir(DEFAULT_OBI_DIR) else None,
+                    help=f"OBI software folder with its .venv, for Start OBI (default {DEFAULT_OBI_DIR})")
+    ap.add_argument("--no-window", action="store_true", help="no status window (console only)")
+    return ap.parse_args()
 
-    def log(msg):
-        print(msg)
-        sys.stdout.flush()
 
-    args.log = log
-    args.job = None
+def existing_bridge(port):
+    """If a bridge already serves this port: ask it to show its window and return True."""
+    req = urllib.request.Request(f"http://127.0.0.1:{port}/api/window", data=b"", method="POST",
+                                 headers={"Host": f"localhost:{port}"})
+    try:
+        with urllib.request.urlopen(req, timeout=2) as r:
+            return json.loads(r.read()).get("ok", False)
+    except Exception:  # noqa: BLE001 - not a bridge, or not answering
+        return False
+
+
+def port_free(port):
+    import socket
+    s = socket.socket()
+    try:
+        s.bind(("127.0.0.1", port))
+        return True
+    except OSError:
+        return False
+    finally:
+        s.close()
+
+
+async def serve(args, started):
+    """The bridge itself: HTTP / WebSocket server, control-box link. Runs until args.stop is set."""
+    log = args.log
+    args.loop = asyncio.get_running_loop()
+    args.stop = asyncio.Event()
     args.box = BoxLink(port=args.box_port, serial_number=args.box_serial, enabled=not args.no_box, log=log)
-    server = await asyncio.start_server(lambda r, w: handle(r, w, args), "127.0.0.1", args.port)
+    server = None
+    for _ in range(40):                     # a bridge being restarted may still hold the port briefly
+        try:
+            server = await asyncio.start_server(lambda r, w: handle(r, w, args), "127.0.0.1", args.port)
+            break
+        except OSError:
+            await asyncio.sleep(0.25)
+    if server is None:
+        args.error = f"port {args.port} is in use by another program"
+        log(f"cannot start: {args.error}")
+        started.set()
+        return
     log(f"LEO 438VP UI: http://localhost:{args.port}/   (OBI relay -> {args.obi_host}:{args.obi_port})")
     if args.box.msg and not args.box.enabled:
         log(f"control box: {args.box.msg}")
     asyncio.ensure_future(args.box.run())
     asyncio.ensure_future(args.box.reap())
+    started.set()
+    if args.open:
+        webbrowser.open(f"http://localhost:{args.port}/")
     async with server:
-        await server.serve_forever()
+        await args.stop.wait()
+        log("stopping")
+        if args.job is not None and args.job.state in ("running", "paused"):
+            args.job.abort()
+            await asyncio.sleep(0.5)
+        await args.box.release()
+        server.close()
+    await asyncio.sleep(0.2)
+
+
+def restart_cmd():
+    exe = sys.executable
+    return [exe, os.path.abspath(__file__)] + [a for a in sys.argv[1:] if a != "--open"]
+
+
+def main():
+    args = parse_args()
+    args.job = None
+    args.window = None
+    args.error = None
+    args.obi_owner = lambda: obi_owner
+
+    if not port_free(args.port) and existing_bridge(args.port):
+        print(f"A bridge is already running on port {args.port}: brought its window forward.")
+        if args.open:
+            webbrowser.open(f"http://localhost:{args.port}/")
+        return
+
+    win = None
+    if not args.no_window:
+        try:
+            from bridge_window import StatusWindow
+        except Exception as e:  # noqa: BLE001 - no tkinter: run without the window
+            print(f"no status window ({e})")
+            StatusWindow = None
+    def log(msg):
+        if sys.stdout is not None:          # pythonw has no console
+            print(msg)
+            sys.stdout.flush()
+        if win is not None:
+            win.add_log(msg)
+    args.log = log
+
+    if args.no_window or StatusWindow is None:
+        started = asyncio.Event()
+        try:
+            asyncio.run(serve(args, started))
+        except KeyboardInterrupt:
+            pass
+        return
+
+    started = threading.Event()
+
+    class _Ev:                               # serve() sets it from the loop thread
+        def set(self):
+            started.set()
+    th = threading.Thread(target=lambda: asyncio.run(serve(args, _Ev())), daemon=True)
+    restart = {"on": False}
+
+    def call(fn):
+        res = fn()
+        if asyncio.iscoroutine(res):
+            asyncio.run_coroutine_threadsafe(res, args.loop)
+
+    def stop():
+        if getattr(args, "loop", None) and getattr(args, "stop", None):
+            args.loop.call_soon_threadsafe(args.stop.set)
+
+    def do_restart():
+        restart["on"] = True
+        stop()
+
+    win = StatusWindow(args, None, lambda fn: args.loop.call_soon_threadsafe(call, fn), stop, do_restart)
+    args.window = win
+    th.start()
+    started.wait(15)
+    if args.error:
+        from tkinter import messagebox
+        messagebox.showerror("LEO 438VP bridge", f"Cannot start the bridge: {args.error}.", parent=win.root)
+        return
+    if args.start_obi and win.obi.python() and not port_free(args.obi_port):
+        log(f"OBI: already running on :{args.obi_port}")
+    elif args.start_obi:
+        win.obi.start()
+    try:
+        win.run()
+    except KeyboardInterrupt:
+        pass
+    stop()
+    th.join(5)
+    if restart["on"]:
+        subprocess.Popen(restart_cmd(), cwd=ROOT, stdin=subprocess.DEVNULL,
+                         creationflags=CREATE_NO_WINDOW if os.name == "nt" else 0)
 
 
 if __name__ == "__main__":
-    try:
-        asyncio.run(main())
-    except KeyboardInterrupt:
-        pass
+    main()

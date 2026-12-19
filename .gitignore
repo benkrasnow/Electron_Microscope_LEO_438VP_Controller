@@ -44,3 +44,6 @@ analysis/ext_html.txt
 analysis/tigaext_tables.txt
 analysis/tigasem_exports.txt
 analysis/*.pkl
+
+# Web UI bridge run logs (OBI applet output, pid)
+webui/logs/

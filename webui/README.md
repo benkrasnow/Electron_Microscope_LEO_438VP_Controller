@@ -10,13 +10,29 @@ This is the operator interface for the microscope. It runs in **Chrome or Edge**
 
 ## Running it
 
-1. Start the OBI applet (Glasgow) with its TCP endpoint enabled, as usual for OBI. Only the headless applet is needed, not the OBI GUI.
-2. Run:
-   ```
-   python webui/bridge.py
-   ```
-   It needs pyserial for the control box (`pip install pyserial`); without it only imaging works. Options: `--port 8438`, `--obi-host`, `--obi-port 2224`, `--box-serial <USB serial number>` or `--box-port COM3` (skip the search), `--no-box` (imaging only). Its console reports the control box and OBI connecting and dropping.
-3. Open **http://localhost:8438** in Chrome or Edge. The page must come from the bridge: opened from disk, the bridge refuses it.
+**Usual way: the desktop shortcut "LEO 438VP"** (made by `powershell -ExecutionPolicy Bypass -File webui\tools\make_shortcut.ps1`). It starts the bridge without a console, starts the OBI applet server if it is not already running, and opens the page. If the bridge is already running it only brings its window forward and opens the page, so it is always safe to double-click.
+
+**The status window.** The bridge always opens a small window, however it was started (shortcut, console, a script, Claude), so a running bridge is always on the desktop / taskbar as "LEO 438VP bridge - :8438". It shows:
+
+| Row | Shows |
+|---|---|
+| Page | the address; click to open it |
+| Control box | connected (port, USB serial), searching, not found, released |
+| OBI applet | listening or not on its port (checked without connecting, which would drop OBI's client), and whether a page or a job holds it |
+| Clients | pages and scripts connected to `/api` |
+| Job | the running or last job, frames and time left |
+
+Buttons: **Open page**, **Release box / Connect box**, **Start OBI / Stop OBI** (the applet server, `python -m obi.launch` from the OBI folder's `.venv`, as `pdm server` does; output in `webui/logs/obi.log`; one started from a window survives a bridge restart and the new bridge takes it over; one started elsewhere is shown as such and left alone), **Restart** (after a code update: the bridge stops and starts again with the same options) and **Stop**. Closing the window stops the bridge (it asks first and warns when a job is running) and the OBI server it started. The window's log has what the console shows.
+
+Only one bridge runs per port: a second start brings the running one's window forward and exits.
+
+**From a console:**
+```
+python webui/bridge.py [--open] [--start-obi]
+```
+It needs pyserial for the control box (`pip install pyserial`); without it only imaging works. Options: `--port 8438`, `--obi-host`, `--obi-port 2224`, `--box-serial <USB serial number>` or `--box-port COM3` (skip the search), `--no-box` (imaging only), `--open` (open the page), `--start-obi` (start the OBI applet server if nothing listens on its port), `--obi-dir` (OBI software folder, default `C:\OBI823\Open-Beam-Interface\software`), `--no-window` (console only). OBI uses its own `microscope.toml` in that folder (local, not in OBI's git; for the LEO it is the FEI example with `yflip = true`).
+
+Open **http://localhost:8438** in Chrome or Edge. The page must come from the bridge; opened from disk (`index.html`) it goes to http://localhost:8438 by itself when the bridge runs, else it says the bridge is not running.
 
 **How the bridge finds the control box.** At start-up, and whenever it is unplugged or restarts, the bridge opens each Teensy (PJRC) serial port and listens for the box's `hello` line, which it sends as soon as a port is opened. It sends nothing while it looks, so another Teensy on the PC (the serial logger) never gets a byte. A port that stays silent three times is left alone until it is unplugged or the bridge restarts. The console prints the box's USB serial number; pass it as `--box-serial` to skip the search. The **Control box** button in the page shows the link: green connected, amber searching, red down or released. Clicking it releases the USB port (for every page and script) so that another program can open it, or connects again. Release it, or send `bootloader` first, before a firmware upload from the Arduino IDE.
 
@@ -131,7 +147,9 @@ Page preferences are kept in the browser (`localStorage`). Machine settings live
 
 | File | Content |
 |---|---|
-| `bridge.py` | SEM server: page files, `/api` (control box), `/obi` relay |
+| `bridge.py` | SEM server: page files, `/api` (control box), `/obi` relay, jobs; single instance |
+| `bridge_window.py` | the bridge's status window (tkinter) and the OBI applet server it can start |
+| `tools/make_shortcut.ps1` | makes the desktop shortcut "LEO 438VP" |
 | `box_link.py` | bridge's control-box link: finds the box, owns the serial port, shares it between clients (pyserial) |
 | `leo_client.py` | Python client for the bridge API |
 | `job_runner.py` | jobs: format and checking, the run engine, bridge-side OBI capture, TIFF / preview writing |
@@ -151,6 +169,7 @@ Page preferences are kept in the browser (`localStorage`). Machine settings live
 - Status rendering, using a status line from the real control box.
 - 2026-12-18: bridge `/api` with the real control box on COM3 (search by `hello`, `--box-serial`, status, commands, `list`, release / reconnect, page reconnecting to a restarted bridge, foreign Origin refused), `leo_client.py`, and imaging with the real OBI applet.
 - 2026-12-18: jobs with the real box and real OBI applet (no SEM, so the image is noise): 16- and 8-bit captures (TIFFs read back with Pillow, metadata, `frames.csv`, preview), capture time ≈ scan time, abort of a 34 s frame stopping at once with the next job clean, refused commands stopping the job (`optional` continuing), OBI taken from a live page and given back.
+- 2026-12-18: status window: started from a console, from a background shell and from the shortcut (pythonw); second start brings it forward; Start OBI, Restart with the new bridge taking over the OBI server it started (stand-in OBI on a spare port); OBI shown as listening without connecting to it.
 
 ## Assumptions to check on the real OBI
 

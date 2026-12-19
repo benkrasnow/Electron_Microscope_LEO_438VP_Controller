@@ -1115,5 +1115,11 @@ if (prefs.demo) worker.postMessage({ type: "demo", on: true });
 updateScanButtons();
 render();
 boxChip();
-if (!served) toast("Open the page from the bridge, http://localhost:8438 (opened from disk it cannot reach the bridge)");
+// Opened from disk (file://) the page cannot reach the bridge: go to the bridge's own address
+// if it is running (a no-cors request resolves for any answer, also a 403), else say how.
+if (!served) {
+  fetch("http://localhost:8438/api/box", { mode: "no-cors" })
+    .then(() => location.replace("http://localhost:8438/"))
+    .catch(() => toast("The bridge is not running. Start it (desktop shortcut LEO 438VP, or python webui/bridge.py), then open http://localhost:8438"));
+}
 })();
