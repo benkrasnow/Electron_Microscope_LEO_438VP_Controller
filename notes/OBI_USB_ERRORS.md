@@ -195,6 +195,15 @@ D: root: Logger is shutting down
 [exited with code 1]
 ```
 
+### 3. 2026-12-18 ~20:36 PST: gateware wedged at start-up, no crash; the page showed "No image"
+
+- **Situation:** the user restarted everything: Claude, the bridge from the desktop shortcut, and OBI started by the bridge at 20:36:04. The Glasgow was not unplugged.
+- **Symptoms:** every indicator was green. The page connected to OBI (20:37:14), but no frames arrived. A 256² 1 µs `/api/image` at 20:38:42 timed out after 15 s: the connection was accepted, but no data came back. No error in `obi.log`.
+- **Log clue:** at start, OBI printed `device already has bitstream ID ac543cbee10d28291bcd073ab21c53b0`. Glasgow skips the FPGA download when the ID matches, so the gateware kept its state from before the restart. That state was most likely left by an earlier session: the stress tests, or the bridge restarts earlier that evening.
+- **Why the watchdog missed it:** OBI was alive and listening. A wedge is only detected when a job's frame times out, and no job was running.
+- **Fix (commit f5674a3):** `ObiService.start()` now always passes `--reload`, so every start reloads the bitstream (a few seconds). Unplugging the Glasgow also clears it.
+- **Open:** what wedged the gateware this time, given that no crash was recorded. Also: detect a wedge when no job is running (the page could report "connected, no frames for N s", and the bridge would then restart OBI).
+
 ## Cause found: Glasgow `ServerEndpoint` on Windows (event 2)
 
 - **Where:** `glasgow/support/endpoint.py`, `ServerEndpoint`.
