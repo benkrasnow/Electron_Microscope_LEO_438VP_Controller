@@ -34,7 +34,13 @@ From the user, and from the user's correspondence with the OBI developers (Nanog
   - **July 2026:** an intermittent crash, where the OBI GUI window suddenly closed, with no message.
   - The OBI developers had not seen it on Mac and planned to reproduce it on Windows.
   - On 2026-07-20 the user sent them the server and GUI logs of one crash ("Jul20c"), a log of a different failure ("Jul20a") and a Zadig screenshot. No later reply was found.
-  - Those logs are attachments to that email thread ("OBI bug") and have not been read for this file yet. They may show whether the July crash is event 2's bug.
+  - **The Jul20c logs, read 2026-12-18** (local copies, git-ignored: `webui/logs/2026-07-20c_OBI_server.log` and `2026-07-20c_OBI_GUI.log`). They show **a different failure from event 2: the GUI died, not the server.**
+    - **GUI log:** a 16-bit live scan, in chunks of 1041 pixels (2082 bytes). Each chunk is answered in full. The log ends in the middle of the normal loop, after "sender: tokens=1", with no exception and no traceback. The GUI process ended without a Python error, which points to a native crash (Qt, or a C extension) or a hard exit rather than a Python exception.
+    - **Server log:** a steady stream of the same 5-byte command, `c0 04 10 00 3f`, and pixel replies. Then "connection from [::1]:50251 lost" and "recv end-of-stream", after which the server waits for the next client.
+    - **The server survived.** The GUI's death reached it as a clean end-of-stream (a socket close by Windows when the process exited), not as `ConnectionAbortedError`. Little was being sent at that moment: replies are small and paced by the GUI.
+    - So the July crash is **not** event 2's bug, and not a USB error. It is a GUI-side crash. It doesn't affect the new web UI, which doesn't use the OBI GUI.
+    - The lines starting with `>` in those files are artifacts of copying from the console.
+    - The Jul20a log, of the other failure mode, was not downloaded.
 
 ## Events
 
@@ -201,7 +207,7 @@ D: root: Logger is shutting down
   - 183 `drop` cycles in 7 min: 0 failures;
   - 423 cycles of all patterns in 9 min: 0 failures, 0.89 GB.
   - The patched branch never fired in those runs, so they show the patch does no harm, **not** that it fixes the crash. That needs the error to occur under the patch: longer runs, which will log it when it does.
-- **Could it be the July 2026 "GUI suddenly closes" crash?** Possibly: the GUI also drops and re-opens its connection. The Jul20c server log would tell.
+- **Is it the July 2026 "GUI suddenly closes" crash?** No. The Jul20c logs show the GUI process dying and the server surviving (see [History](#history-before-this-log)).
 - **Could event 1 be related?** Both came right after a drop and an immediate reconnect, so the dropped-client path is the leading suspect for event 1 as well. But event 1's error was a USB submit failure, not a socket error, so it is still open.
 
 ## Hypotheses for the USB error of event 1 (ranked; update as events come in)
@@ -253,7 +259,8 @@ D: root: Logger is shutting down
   The bridge window's Start OBI still runs the stock `obi.launch`.
 - **Watchdog (to add to the bridge window).** If the applet process exits, or port 2224 closes, log it with the OBI output tail and restart it, so a job loses one frame instead of the rest of the run. That needs OBI to be started from the window (Start OBI, or `--start-obi`), which captures its output in `webui/logs/obi.log`.
 - **Report upstream:**
-  - **Event 2 now:** a one-line fix for Glasgow's `ServerEndpoint._refill` on Windows (catch `ConnectionError`), plus the wedged-gateware observation. The same might also be behind the July 2026 crash the OBI developers were looking at.
+  - **Event 2 now:** a one-line fix for Glasgow's `ServerEndpoint._refill` on Windows (catch `ConnectionError`), plus the wedged-gateware observation.
+  - **To the OBI developers:** the July crash they were looking at is a GUI-side death with no Python traceback; the server survived it (from the Jul20c logs).
   - **Event 1:** once the driver × controller runs say something.
 - **Avoid the trigger in the bridge.** Before closing a displaced client's OBI socket, it could send Abort and read until the applet is quiet, so that no write is pending when it closes. That would also need the page's own disconnects (tab closed) to be survivable, which only the Glasgow fix gives.
 
