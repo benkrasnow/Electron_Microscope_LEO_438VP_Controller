@@ -1,5 +1,7 @@
 # LEO 438VP control replacement: working files
 
+![LEO 438VP control box: 3D-printed enclosure with touchscreen and three pushbuttons](mechanical/leo_438vp_control_box.jpg)
+
 Everything generated while reverse-engineering the LEO 438VP SEM's control system: the Win98 PC running LEO-32 plus the custom ISA image-processor board. The analysis tools read the original binaries from an image of the old PC's drive, which is not part of this repository.
 
 Published at https://github.com/benkrasnow/Electron_Microscope_LEO_438VP_Controller. The capture data and the decompiled / disassembled text from the proprietary LEO-32 binaries are kept locally only (see `.gitignore`), so some files mentioned in the docs are not in the repository.
@@ -10,6 +12,7 @@ Published at https://github.com/benkrasnow/Electron_Microscope_LEO_438VP_Control
 |---|---|
 | **`specifications/`** | **Start here: `LEO438VP_SYSTEM_DATASHEET.md` (summary of every subsystem and its architecture).** Detailed interface specs: `STAGE_VACUUM_INTERFACE_SPEC.md`, `VP_CONTROLLER_INTERFACE_SPEC.md`, `EHT_INTERFACE_SPEC.md`, `SCAN_GENERATOR_INTERFACE_SPEC.md` |
 | `hardware/leo_control_box/` | KiCad 10 project for the Teensy 4.0 control box (schematic rev 0.1, PCB rev 0.1). See its README |
+| `mechanical/` | 3D-printed enclosure for the control box: PhysCAD source (`LEO_438VP_control_box_enclosure.physcad`) and print files for the two parts, `enclosure_base` and `enclosure_cover` (`.3mf` and `.stl`, mm) |
 | **`firmware/`** | **Teensy 4.0 control-box firmware (`leo_control/`), the USB protocol for the PC page (`PROTOCOL.md`) and every runtime setting (`SETTINGS.md`). See `firmware/README.md`** |
 | **`webui/`** | **Operator web page (Chrome / Edge): control box over Web Serial, OBI imaging through `bridge.py`, developer tools. See `webui/README.md`** |
 | `design/` | Design notes, e.g. the Glasgow pin plan |
